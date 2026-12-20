@@ -1,0 +1,60 @@
+import { z } from "zod";
+
+/** Student-visible lesson content (SRS §4). */
+export const LessonData = z.object({
+  title: z.string(),
+  level: z.string().default(""),
+  objectives: z.array(z.string()).default([]),
+  thisOrThat: z.array(z.string()).default([]),
+  listeningQuestions: z.array(z.string()).default([]),
+  /** Multiple-choice listening quiz; `answer` is the index of the right option (options are shuffled on the client). */
+  listeningQuiz: z
+    .array(z.object({ question: z.string(), options: z.array(z.string()), answer: z.number().int().default(0), explain: z.string().default("") }))
+    .default([]),
+  dialogue: z
+    .array(
+      z.object({
+        speaker: z.string(),
+        text: z.string(),
+        startSec: z.number().nullable().default(null),
+        endSec: z.number().nullable().default(null),
+      }),
+    )
+    .default([]),
+  pronunciationNotes: z.array(z.string()).default([]),
+  chunks: z
+    .array(z.object({ id: z.string(), phrase: z.string(), meaning: z.string(), example: z.string().default("") }))
+    .default([]),
+  are: z
+    .object({
+      answers: z.array(z.string()).default([]),
+      reasons: z.array(z.string()).default([]),
+      examples: z.array(z.string()).default([]),
+      keywords: z.array(z.object({ word: z.string(), meaning: z.string() })).default([]),
+    })
+    .default({ answers: [], reasons: [], examples: [], keywords: [] }),
+  roleplay: z
+    .object({ context: z.string(), studentRole: z.string(), aiRole: z.string(), minChunks: z.number().default(2) })
+    .default({ context: "", studentRole: "", aiRole: "", minChunks: 2 }),
+  opinion: z
+    .object({ prompt: z.string(), keywords: z.array(z.string()).default([]), targetKeywords: z.number().default(3) })
+    .default({ prompt: "", keywords: [], targetKeywords: 3 }),
+  upgrades: z.array(z.object({ before: z.string(), after: z.string(), note: z.string().default("") })).default([]),
+  homework: z.array(z.object({ title: z.string(), instructions: z.string() })).default([]),
+  slides: z.array(z.object({ title: z.string(), body: z.string() })).default([]),
+  /** Field paths the AI was unsure about (FR-B2), shown highlighted in review. */
+  uncertain: z.array(z.string()).default([]),
+});
+export type LessonData = z.infer<typeof LessonData>;
+
+/** Teacher-only content (FR-B3). Stored in a separate column, never sent to student pages. */
+export const LessonPrivate = z.object({
+  listeningAnswers: z.array(z.string()).default([]),
+  teacherScript: z.array(z.string()).default([]),
+  pedagogyNotes: z.array(z.string()).default([]),
+  roleplayTwist: z.string().default(""),
+  counterQuestions: z.array(z.string()).default([]),
+});
+export type LessonPrivate = z.infer<typeof LessonPrivate>;
+
+export const ParsedLesson = z.object({ data: LessonData, private: LessonPrivate });

@@ -1,0 +1,35 @@
+{
+  "name": "eng-bloom",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "test": "tsx --test src/**/*.test.ts",
+    "share": "node --conditions=react-server --env-file=.env.local --import tsx scripts/check-share-safe.mts && next build && next start -p 3000",
+    "set-password": "node --conditions=react-server --env-file=.env.local --import tsx scripts/set-password.mts"
+  },
+  "dependencies": {
+    "mammoth": "^1.13.1",
+    "next": "16.5.3",
+    "openai": "^7.79.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "^0.0.1",
+    "unpdf": "^3.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "4.3.3",
+    "tsx": "^4.23.16",
+    "typescript": "^5"
+  }
+}

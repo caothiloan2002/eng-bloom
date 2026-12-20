@@ -46,3 +46,7 @@ next-env.d.ts
 .eslintcache
 .turbo
 .swc
+
+# local data (SQLite db, uploads, recordings) and copyrighted lesson fixtures
+/data
+/fixtures
