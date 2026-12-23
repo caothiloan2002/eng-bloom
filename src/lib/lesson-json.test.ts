@@ -1,6 +1,7 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { lastJsonBlock, parseLessonJson } from "./lesson-json";
+import { lessonPrompt } from "./lesson-prompt";
 
 it("parses a flat lesson and a {data, private} lesson", () => {
   assert.equal(parseLessonJson('{"title":"A"}').data.title, "A");
@@ -17,4 +18,10 @@ it("rejects broken JSON, unknown sections and wrong types", () => {
 it("takes the last complete block", () => {
   assert.equal(lastJsonBlock('a\n```json\n{"a":1}\n```\nb\n```json\n{"a":2}\n```'), '{"a":2}');
   assert.equal(lastJsonBlock('still writing\n```json\n{"a":'), undefined);
+});
+
+it("the example in the copied prompt is a valid lesson", () => {
+  assert.equal(parseLessonJson(lastJsonBlock(lessonPrompt("", ""))!).data.title, "Lesson 2: Weekend Plans");
+  assert.match(lessonPrompt("", ""), /write your topic here/);
+  assert.match(lessonPrompt("Unit 2 ", " Anna: Hi! "), /\nLesson plan:\nUnit 2\n\nAudio script:\nAnna: Hi!\n$/);
 });

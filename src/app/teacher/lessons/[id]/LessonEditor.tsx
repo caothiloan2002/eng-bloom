@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useState } from "react";
 import type { FormState } from "@/app/actions";
 import type { LessonData, LessonPrivate } from "@/lib/lesson-schema";
+import { parseScript, scriptText } from "@/lib/script";
 import { Icon } from "@/components/Icon";
 import { publishLesson, saveLesson } from "../../actions";
 
@@ -107,6 +108,7 @@ export function LessonEditor({ id, published, students, sourceText, data: initDa
   const router = useRouter();
   const [data, setData] = useState(initData);
   const [priv, setPriv] = useState(initPriv);
+  const [script, setScript] = useState<string | null>(null); // the text while it is being typed; otherwise it comes from the turns
   const [chosen, setChosen] = useState(() => students.filter((s) => s.assigned).map((s) => s.id));
   const snapshot = JSON.stringify([data, priv, chosen]);
   const [saved, setSaved] = useState(snapshot);
@@ -151,10 +153,19 @@ export function LessonEditor({ id, published, students, sourceText, data: initDa
                 <>
                   {audioUrl ? <audio src={audioUrl} controls className="w-full" /> : <p>No audio yet. Students will hear the browser voice.</p>}
                   {audioForm}
-                  <details>
-                    <summary>Script</summary>
-                    <pre className="font-sans whitespace-pre-wrap">{data.dialogue.map((t) => `${t.speaker}: ${t.text}`).join("\n")}</pre>
-                  </details>
+                  <div>
+                    <h2 className="mb-2 font-sans text-lg font-bold"><label htmlFor="script">Script</label></h2>
+                    <p id="script-help" className="mb-2 text-muted">Paste the words of the audio, one turn per line. They also fill the Dialogue group.</p>
+                    <textarea
+                      id="script"
+                      aria-describedby="script-help"
+                      className="input field-sizing-content max-h-96 min-h-36"
+                      placeholder={"Anna: Any plans for the weekend?\nTom: Not yet."}
+                      value={script ?? scriptText(data.dialogue)}
+                      onChange={(e) => { setScript(e.target.value); setData({ ...data, dialogue: parseScript(e.target.value) }); }}
+                      onBlur={() => setScript(null)}
+                    />
+                  </div>
                 </>
               )}
               {keys.map((k) => (

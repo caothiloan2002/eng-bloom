@@ -69,12 +69,21 @@ export async function uploadLesson(_: FormState, form: FormData): Promise<FormSt
   redirect(`/teacher/lessons/${id}`);
 }
 
-/** Draft lesson from JSON, pasted by the teacher or drafted in the Gemini chat. */
+async function readAudio(file: File | null) {
+  const ext = file?.name.match(/\.(mp3|m4a|wav)$/i)?.[0].toLowerCase();
+  if (!file?.size || !ext) throw new Error("Choose an .mp3, .m4a or .wav file.");
+  if (file.size > 4 * MB) throw new Error("The file is larger than 4 MB.");
+  return [ext, new Uint8Array(await file.arrayBuffer())] as const;
+}
+
+/** Draft lesson from JSON, pasted by the teacher or drafted in the Gemini chat, with its mp3 if one was chosen. */
 export async function createLessonFromJson(_: FormState, form: FormData): Promise<FormState> {
   await requireUser("teacher");
   let id: number;
   try {
+    const audio = form.has("audio") ? await readAudio(form.get("audio") as File) : null;
     id = await library.createLesson(parseLessonJson(String(form.get("json") || "")));
+    if (audio) await library.setAudio(id, ...audio);
   } catch (e) {
     return { error: (e as Error).message };
   }
@@ -142,11 +151,11 @@ export async function saveLesson(id: number, _: FormState, form: FormData): Prom
 /** FR-B5: dialogue audio; played in the Listen step. */
 export async function uploadAudio(id: number, _: FormState, form: FormData): Promise<FormState> {
   await requireUser("teacher");
-  const file = form.get("audio") as File | null;
-  const ext = file?.name.match(/\.(mp3|m4a|wav)$/i)?.[0].toLowerCase();
-  if (!file?.size || !ext) return { error: "Choose an .mp3, .m4a or .wav file." };
-  if (file.size > 4 * MB) return { error: "The file is larger than 4 MB." };
-  await library.setAudio(id, ext, new Uint8Array(await file.arrayBuffer()));
+  try {
+    await library.setAudio(id, ...(await readAudio(form.get("audio") as File | null)));
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
   revalidatePath(`/teacher/lessons/${id}`);
   return { ok: "Audio uploaded." };
 }

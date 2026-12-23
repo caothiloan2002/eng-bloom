@@ -16,7 +16,12 @@ export type User = {
 };
 
 const COOKIE = "eb_session";
-const secret = () => process.env.SESSION_SECRET || "dev-only-secret-change-me";
+const secret = () => {
+  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+  // The fallback is in the source code: on a public site anyone could sign in as the teacher with it.
+  if (process.env.VERCEL) throw new Error("Set SESSION_SECRET on Vercel.");
+  return "dev-only-secret-change-me";
+};
 const sign = (v: string) => createHmac("sha256", secret()).update(v).digest("hex");
 
 export async function startSession(userId: number) {

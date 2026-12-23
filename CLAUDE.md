@@ -53,6 +53,7 @@ src/app/teacher/lessons/new/ small Gemini chat (api/teacher-chat); a finished re
 src/app/student/         home = current lesson + one button (page.tsx), actions.ts, lessons/[id]: LessonView shows ONE part at a time, chosen by the hash (#quiz, #opinion...); parts stay mounted, PartActive.ts stops mic/voice when the student leaves; activities.tsx; SpeakTask.tsx = the one recorder (record → replay → save → corrections) used by opinion, are (they also need consent); homework and disappearing use it with speech-to-text only, misread words in bold
 src/app/api/files/[name] serves lesson audio from the database with access checks
 src/lib/library.ts       teacher library: listLessons, createLesson (the only insert), duplicateLesson (shares the audio), deleteLesson (also student results), setAudio (removes audio no lesson uses), withChunkIds; UI = teacher/LessonLibrary.tsx
+src/lib/script.ts        pure: "Anna: Hi" text <-> dialogue turns (script box beside the mp3); lib/lesson-prompt.ts = prompt to copy into gemini.google.com: the lesson follows the plan, the mp3 script is only its listening part
 src/lib/steps.ts         pure: the 5 steps (Listen, Chunks, Dialogue, Speak, Homework), what is done, what is next
 src/components/          LessonWindow (stained-glass step nav), Marquee (result sign), Icon, UserMenu, Logo (speaking rose; tab icon = app/icon.svg), FileInput, ActionForm, Replay, SpeakButton
 ```

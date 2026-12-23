@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { ActionForm } from "@/components/ActionForm";
+import { FileInput } from "@/components/FileInput";
 import { lastJsonBlock, parseLessonJson } from "@/lib/lesson-json";
+import { lessonPrompt } from "@/lib/lesson-prompt";
 import { createLessonFromJson } from "../../actions";
 
 type Lesson = ReturnType<typeof parseLessonJson>;
@@ -15,6 +17,10 @@ export function LessonChat({ hasKey, children }: { hasKey: boolean; children: Re
   const [problem, setProblem] = useState("");
   const [input, setInput] = useState("");
   const [pasted, setPasted] = useState("");
+  const [copied, setCopied] = useState("");
+  const [plan, setPlan] = useState("");
+  const [script, setScript] = useState("");
+  const [audio, setAudio] = useState<File | null>(null);
 
   /** A broken lesson never replaces the last good one. */
   function take(json: string) {
@@ -101,7 +107,7 @@ export function LessonChat({ hasKey, children }: { hasKey: boolean; children: Re
           {lesson ? (
             <>
               <Preview lesson={lesson} />
-              <ActionForm action={createLessonFromJson} submit="Create draft" pendingText="Creating" className="mt-8 flex flex-wrap items-center gap-4 border-t border-rule/60 pt-6">
+              <ActionForm action={(s, form) => { if (audio) form.set("audio", audio); return createLessonFromJson(s, form); }} submit="Create draft" pendingText="Creating" className="mt-8 flex flex-wrap items-center gap-4 border-t border-rule/60 pt-6">
                 <input type="hidden" name="json" value={JSON.stringify(lesson)} />
               </ActionForm>
               <p className="mt-2 text-muted">Students cannot see this lesson until you check and publish it.</p>
@@ -110,15 +116,44 @@ export function LessonChat({ hasKey, children }: { hasKey: boolean; children: Re
             <p className="py-10 text-center text-muted">The lesson appears here when Gemini finishes writing.</p>
           )}
         </section>
-        <details className="border-y border-rule/60" open={!hasKey}>
-          <summary>Upload a plan, start blank or paste JSON</summary>
-          <div className="space-y-4 pb-6">
-            {children}
-            <h3 className="pt-4">Paste lesson JSON</h3>
-            <textarea className="input" rows={6} value={pasted} onChange={(e) => setPasted(e.target.value)} aria-label="Lesson JSON" />
-            <button className="btn-ghost" disabled={!pasted.trim()} onClick={() => take(pasted)}>Preview</button>
-          </div>
-        </details>
+        <div className="ruled border-y border-rule/60">
+          <details open={!hasKey}>
+            <summary>Use gemini.google.com</summary>
+            <ol className="list-decimal space-y-5 pb-6 pl-5">
+              <li>
+                <label className="mb-3 block">
+                  Lesson plan
+                  <textarea className="input mt-1" rows={6} value={plan} onChange={(e) => { setPlan(e.target.value); setCopied(""); }} placeholder="Paste the plan here, or leave this empty and attach the file in Gemini." />
+                </label>
+                <label className="mb-3 block">
+                  Script of the mp3, for the listening part only
+                  <textarea className="input mt-1" rows={4} value={script} onChange={(e) => { setScript(e.target.value); setCopied(""); }} placeholder={"Anna: Any plans for the weekend?\nTom: Not yet."} />
+                </label>
+                <div className="mb-5"><FileInput name="audio" accept=".mp3,.m4a,.wav" label="The mp3 (.m4a and .wav work too), up to 4 MB" onFile={setAudio} /></div>
+                <p className="mb-2">Copy the prompt and send it to <a className="underline" href="https://gemini.google.com" target="_blank" rel="noreferrer">Gemini</a>.{!plan.trim() && " Attach your plan there, or write a topic in the prompt."}</p>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => navigator.clipboard.writeText(lessonPrompt(plan, script)).then(() => setCopied("Copied"), () => setCopied("Could not copy. Open the prompt below and copy it by hand."))}
+                >
+                  Copy prompt
+                </button>
+                <span role="status" className="ml-3 text-good">{copied}</span>
+                <details><summary>Show the prompt</summary><pre className="max-h-72 overflow-auto bg-paper p-4 font-sans whitespace-pre-wrap">{lessonPrompt(plan, script)}</pre></details>
+              </li>
+              <li>
+                <p className="mb-2">Paste the whole reply here.</p>
+                <textarea className="input" rows={6} value={pasted} onChange={(e) => setPasted(e.target.value)} aria-label="Lesson JSON" />
+                <button type="button" className="btn-ghost mt-2" disabled={!pasted.trim()} onClick={() => take(lastJsonBlock(pasted) ?? pasted)}>Preview</button>
+              </li>
+              <li>Choose “Create draft”. The mp3 is saved with the lesson; you can change it later under Listening.</li>
+            </ol>
+          </details>
+          <details>
+            <summary>Upload a plan or start blank</summary>
+            <div className="space-y-4 pb-6">{children}</div>
+          </details>
+        </div>
       </div>
     </div>
   );
