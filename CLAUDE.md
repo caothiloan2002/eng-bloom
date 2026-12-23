@@ -13,7 +13,7 @@ Use the file map below instead of scanning the repo. Next.js 16 differs from tra
 
 ## Stack (localhost now, Vercel ready)
 - Next.js 16 App Router + TypeScript + Tailwind 4, Server Actions for all mutations. `cacheComponents` is OFF.
-- Database: `@libsql/client`, all calls async. Local = SQLite file `data/engbloom.db` (gitignored); Vercel = Turso, chosen when `TURSO_DATABASE_URL` is set. No files are stored: no mp3, no recordings, uploads are only read for their text.
+- Database: `@libsql/client`, all calls async. Local = SQLite file `data/engbloom.db` (gitignored); Vercel = Turso, chosen when `TURSO_DATABASE_URL` is set. No files on disk: lesson mp3s are blobs in the `audio` table (max 4 MB, Vercel's request limit), lesson plans are only read for their text, student voice is never stored.
 - AI: one OpenAI-compatible client (`openai` pkg). Local = 9router at `http://localhost:20128/v1`.
 - Teacher chat: Vercel AI SDK 7 (`ai`, `@ai-sdk/react`, `@ai-sdk/google`) with its own `GEMINI_API_KEY`; student data never goes there.
 - Speech-to-text: browser Web Speech API (Chrome/Edge). TTS: `speechSynthesis`. No server STT yet.
@@ -51,7 +51,8 @@ src/app/actions.ts       login (5-fail lockout), changePassword, logout
 src/app/teacher/         three lists: lessons, students, recent talks (page.tsx), actions.ts (publishLesson saves the posted lesson first), lessons/[id] review: LessonEditor = foldable groups + one save bar
 src/app/teacher/lessons/new/ small Gemini chat (api/teacher-chat); a finished reply fills the lesson preview by itself (lib/lesson-json.ts validates); .docx/.pdf upload and JSON paste are folded
 src/app/student/         home = current lesson + one button (page.tsx), actions.ts, lessons/[id]: LessonView shows ONE part at a time, chosen by the hash (#quiz, #opinion...); parts stay mounted, PartActive.ts stops mic/voice when the student leaves; activities.tsx; SpeakTask.tsx = the one recorder (record → replay → save → corrections) used by opinion, are (they also need consent); homework and disappearing use it with speech-to-text only, misread words in bold
-src/lib/library.ts       teacher library: listLessons, createLesson (the only insert), duplicateLesson, deleteLesson (also student results), withChunkIds; UI = teacher/LessonLibrary.tsx
+src/app/api/files/[name] serves lesson audio from the database with access checks
+src/lib/library.ts       teacher library: listLessons, createLesson (the only insert), duplicateLesson (shares the audio), deleteLesson (also student results), setAudio (removes audio no lesson uses), withChunkIds; UI = teacher/LessonLibrary.tsx
 src/lib/steps.ts         pure: the 5 steps (Listen, Chunks, Dialogue, Speak, Homework), what is done, what is next
 src/components/          LessonWindow (stained-glass step nav), Marquee (result sign), Icon, UserMenu, Logo (speaking rose; tab icon = app/icon.svg), FileInput, ActionForm, Replay, SpeakButton
 ```
@@ -66,7 +67,7 @@ src/components/          LessonWindow (stained-glass step nav), Marquee (result 
 ## Rules
 - Teacher-only content lives in `lessons.private`; student code paths read only `lessons.data`. Never pass `private` to a student page/action.
 - Every number about speaking (seconds, words, keywords, chunks, hesitations) is computed in `speech.ts`, never by the LLM.
-- Quizzes/activities work with no AI: listening quiz options live in `LessonData.listeningQuiz` (teacher-editable), listening is always browser TTS (`ListenDialogue`).
+- Quizzes/activities work with no AI: listening quiz options live in `LessonData.listeningQuiz` (teacher-editable), listening uses the lesson mp3 if there is one, else browser TTS (`ListenDialogue`).
 - Every LLM output goes through a Zod schema via `llm()`. Activities are generated once at publish and stored.
 - Every AI call made for a student goes through `takeAiQuota()`; non-AI activities must keep working when quota is out.
 - Voice never leaves the browser: opinion/are replay it locally and send only the transcript. The talk is saved first (`saveRecording`, no AI); `coachAttempt` then adds sentence corrections and can be called again later if AI was off.

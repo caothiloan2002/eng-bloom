@@ -26,6 +26,7 @@ export default async function PreviewLesson({ params }: PageProps<"/teacher/less
         progress={{}}
         tried={[]}
         history={[]}
+        audioUrl={l.audio_path ? `/api/files/${l.audio_path}` : null}
         canRecord
         voiceConsent
       />

@@ -32,6 +32,7 @@ export default async function StudentLesson({ params }: PageProps<"/student/less
       progress={progress}
       tried={tried}
       history={history}
+      audioUrl={l.audio_path ? `/api/files/${l.audio_path}` : null}
       canRecord={!!u.parent_consent}
       voiceConsent={!!u.voice_consent_at}
     />

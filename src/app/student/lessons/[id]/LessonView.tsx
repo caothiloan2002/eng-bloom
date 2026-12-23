@@ -17,6 +17,7 @@ export type Props = {
   /** Activity types with at least one attempt. */
   tried: string[];
   history: PastRecording[];
+  audioUrl: string | null;
   canRecord: boolean;
   voiceConsent: boolean;
 };
@@ -67,7 +68,7 @@ export function LessonView(p: Props) {
             <ul className="list-disc space-y-1 pb-3 pl-6">{d.thisOrThat.map((q, i) => <li key={i}>{q}</li>)}</ul>
           </details>
         )}
-        <ListenDialogue dialogue={d.dialogue} />
+        {p.audioUrl ? <audio src={p.audioUrl} controls className="w-full" /> : <ListenDialogue dialogue={d.dialogue} />}
         <details>
           <summary>Show script</summary>
           <pre className="font-sans whitespace-pre-wrap pb-3">{d.dialogue.map((t) => `${t.speaker}: ${t.text}`).join("\n")}</pre>

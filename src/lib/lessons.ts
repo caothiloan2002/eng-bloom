@@ -13,6 +13,7 @@ export type LessonRow = {
   version: number;
   source_name: string | null;
   source_text: string | null;
+  audio_path: string | null;
   data: string;
   private: string;
 };

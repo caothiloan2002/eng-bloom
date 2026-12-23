@@ -139,6 +139,18 @@ export async function saveLesson(id: number, _: FormState, form: FormData): Prom
   return { ok: "Saved." };
 }
 
+/** FR-B5: dialogue audio; played in the Listen step. */
+export async function uploadAudio(id: number, _: FormState, form: FormData): Promise<FormState> {
+  await requireUser("teacher");
+  const file = form.get("audio") as File | null;
+  const ext = file?.name.match(/\.(mp3|m4a|wav)$/i)?.[0].toLowerCase();
+  if (!file?.size || !ext) return { error: "Choose an .mp3, .m4a or .wav file." };
+  if (file.size > 4 * MB) return { error: "The file is larger than 4 MB." };
+  await library.setAudio(id, ext, new Uint8Array(await file.arrayBuffer()));
+  revalidatePath(`/teacher/lessons/${id}`);
+  return { ok: "Audio uploaded." };
+}
+
 /** FR-B6 + FR-D1: save what is on screen, generate activities, publish, assign to chosen students. */
 export async function publishLesson(id: number, _: FormState, form: FormData): Promise<FormState> {
   await requireUser("teacher");

@@ -97,11 +97,13 @@ type Props = {
   sourceText: string;
   data: LessonData;
   priv: LessonPrivate;
+  audioUrl: string | null;
+  audioForm: React.ReactNode;
   parts: React.ReactNode;
   unpublish: React.ReactNode;
 };
 
-export function LessonEditor({ id, published, students, sourceText, data: initData, priv: initPriv, parts, unpublish }: Props) {
+export function LessonEditor({ id, published, students, sourceText, data: initData, priv: initPriv, audioUrl, audioForm, parts, unpublish }: Props) {
   const router = useRouter();
   const [data, setData] = useState(initData);
   const [priv, setPriv] = useState(initPriv);
@@ -147,7 +149,8 @@ export function LessonEditor({ id, published, students, sourceText, data: initDa
             <div className="space-y-5 pb-8">
               {name === "Listening" && (
                 <>
-                  <p>Students hear the dialogue read by the browser voice.</p>
+                  {audioUrl ? <audio src={audioUrl} controls className="w-full" /> : <p>No audio yet. Students will hear the browser voice.</p>}
+                  {audioForm}
                   <details>
                     <summary>Script</summary>
                     <pre className="font-sans whitespace-pre-wrap">{data.dialogue.map((t) => `${t.speaker}: ${t.text}`).join("\n")}</pre>

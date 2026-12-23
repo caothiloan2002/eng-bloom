@@ -24,9 +24,14 @@ create table if not exists lessons (
   version integer not null default 1,
   source_name text,
   source_text text,
+  audio_path text,         -- audio.name; a duplicated lesson points at the same audio
   data text not null,      -- LessonData json (student-visible)
   private text not null,   -- LessonPrivate json (teacher only, never sent to students)
   updated_at text not null default (datetime('now'))
+);
+create table if not exists audio (
+  name text primary key,   -- random id + file extension
+  data blob not null
 );
 create table if not exists activities (
   id integer primary key,
@@ -103,8 +108,8 @@ const db = () =>
     throw e;
   }));
 
-type Arg = string | number | null;
-export type Row = Record<string, Arg>;
+type Arg = string | number | null | Uint8Array;
+export type Row = Record<string, string | number | null>;
 export const run = async (sql: string, ...args: Arg[]) => (await db()).execute({ sql, args });
 // Rows also carry numeric keys and a length: copy them into the plain objects React can pass to Client Components.
 export const all = async <T = Row>(sql: string, ...args: Arg[]) => (await run(sql, ...args)).rows.map((r) => ({ ...r }) as T);
