@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { speak } from "@/lib/useSpeech";
+import { Icon } from "./Icon";
 
 /** loading = clicked, waiting for the browser to load the voice; speaking = audio is playing. */
 export type SpeakState = "idle" | "loading" | "speaking" | "error";
@@ -38,7 +39,7 @@ export function SpeakIcon({ state }: { state: SpeakState }) {
         <i /><i /><i />
       </span>
     );
-  if (state === "error") return <span aria-hidden="true">⚠️</span>;
+  if (state === "error") return <Icon name="cross" />;
   return (
     <svg viewBox="0 0 24 24" width="1.1em" height="1.1em" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M11 5 6 9H2v6h4l5 4V5z" />

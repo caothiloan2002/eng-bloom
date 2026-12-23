@@ -1,7 +1,7 @@
 import "server-only";
 import OpenAI from "openai";
 import { z } from "zod";
-import { one, run, vnDay } from "./db";
+import { one, vnDay } from "./db";
 
 /** One OpenAI-compatible client for every provider: 9router locally, Gemini/other later via env. */
 const client = new OpenAI({
@@ -30,7 +30,7 @@ export async function llm<T extends z.ZodType>(system: string, user: string, sch
         ],
       })
       .catch((e: Error) => {
-        throw new AiError(`Không gọi được AI (${e.message}). Kiểm tra 9router và AI_MODEL.`);
+        throw new AiError(`Could not reach the AI (${e.message}). Check 9router and AI_MODEL.`);
       });
     const text = (res.choices[0]?.message?.content ?? "").replace(/^```(json)?|```$/gm, "").trim();
     try {
@@ -41,19 +41,16 @@ export async function llm<T extends z.ZodType>(system: string, user: string, sch
       lastErr = (e as Error).message;
     }
   }
-  throw new AiError("AI trả về dữ liệu không hợp lệ. Hãy thử lại sau hoặc làm hoạt động không dùng AI.");
+  throw new AiError("The AI sent back an invalid answer. Try again later, or use an activity that does not need AI.");
 }
 
-/** FR-E7: per-student daily AI quota. Returns false when exhausted. */
-export function takeAiQuota(userId: number) {
-  const limit = Number(process.env.AI_DAILY_LIMIT || 40);
-  const day = vnDay();
-  const row = one<{ count: number }>("select count from ai_usage where user_id = ? and day = ?", userId, day);
-  if ((row?.count ?? 0) >= limit) return false;
-  run(
-    "insert into ai_usage (user_id, day, count) values (?, ?, 1) on conflict (user_id, day) do update set count = count + 1",
+/** FR-E7: per-student daily AI quota. Returns false when exhausted. One statement, so parallel requests cannot pass the limit. */
+export async function takeAiQuota(userId: number) {
+  const taken = await one(
+    "insert into ai_usage (user_id, day, count) values (?, ?, 1) on conflict (user_id, day) do update set count = count + 1 where count < ? returning count",
     userId,
-    day,
+    vnDay(),
+    Number(process.env.AI_DAILY_LIMIT || 40),
   );
-  return true;
+  return !!taken;
 }

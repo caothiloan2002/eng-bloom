@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { all, one, run } from "./db";
+import { all, batch, one } from "./db";
 import { llm } from "./ai";
 import { LessonData, LessonPrivate, ParsedLesson } from "./lesson-schema";
 import { maskLine } from "./speech";
@@ -13,7 +13,6 @@ export type LessonRow = {
   version: number;
   source_name: string | null;
   source_text: string | null;
-  audio_path: string | null;
   data: string;
   private: string;
 };
@@ -49,7 +48,7 @@ export type QuizPayload = z.infer<typeof Quiz>;
  */
 export async function generateActivities(lessonId: number): Promise<string | null> {
   let warning: string | null = null;
-  const l = getLesson(lessonId)!;
+  const l = (await getLesson(lessonId))!;
   const d = lessonData(l);
   const p = lessonPrivate(l);
   const protectedPhrases = [...d.chunks.map((c) => c.phrase), ...d.opinion.keywords, ...d.are.keywords.map((k) => k.word)];
@@ -87,22 +86,21 @@ Exactly 4 options each, exactly ONE correct (it must match the teacher's model a
     );
     acts.quiz = quiz;
     } catch (e) {
-      warning = `Chưa sinh được quiz nghe (${(e as Error).message}). Học sinh sẽ thấy danh sách câu hỏi thay thế.`;
-      run("delete from activities where lesson_id = ? and type = 'quiz'", lessonId);
+      warning = `The listening quiz could not be created (${(e as Error).message}). Students will see the list of questions instead.`;
     }
   }
 
   const types = Object.keys(acts);
-  run(`delete from activities where lesson_id = ? and type not in (${types.map(() => "?").join(",")})`, lessonId, ...types);
-  for (const [type, payload] of Object.entries(acts)) {
-    run(
+  await batch(
+    [`delete from activities where lesson_id = ? and type not in (${types.map(() => "?").join(",")})`, lessonId, ...types],
+    ...Object.entries(acts).map(([type, payload]): [string, number, string, string] => [
       `insert into activities (lesson_id, type, payload) values (?, ?, ?)
        on conflict (lesson_id, type) do update set payload = excluded.payload`,
       lessonId,
       type,
       JSON.stringify(payload),
-    );
-  }
+    ]),
+  );
   return warning;
 }
 
@@ -114,13 +112,14 @@ export const ACTIVITY_LABEL: Record<string, string> = {
   are: "Build an A.R.E answer",
   opinion: "1-minute Opinion Talk",
   roleplay: "Role-play card",
+  homework: "Homework: read the dialogue",
 };
-/** Order used by "Hôm nay nên ôn" (FR-C3). */
+/** Order used by "Review today" (FR-C3). */
 export const REVIEW_ORDER = ["quiz", "flashcards", "chunkquiz", "disappearing", "are", "opinion"];
 
-export function activitiesFor(lessonId: number, onlyEnabled: boolean) {
-  return all<{ id: number; type: string; payload: string; enabled: number }>(
+export async function activitiesFor(lessonId: number, onlyEnabled: boolean) {
+  return (await all<{ id: number; type: string; payload: string; enabled: number }>(
     `select id, type, payload, enabled from activities where lesson_id = ? ${onlyEnabled ? "and enabled = 1" : ""}`,
     lessonId,
-  ).sort((a, b) => Object.keys(ACTIVITY_LABEL).indexOf(a.type) - Object.keys(ACTIVITY_LABEL).indexOf(b.type));
+  )).sort((a, b) => Object.keys(ACTIVITY_LABEL).indexOf(a.type) - Object.keys(ACTIVITY_LABEL).indexOf(b.type));
 }

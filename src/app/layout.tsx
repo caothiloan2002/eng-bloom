@@ -1,29 +1,31 @@
 import type { Metadata } from "next";
+import { Grenze_Gotisch, Libre_Franklin } from "next/font/google";
 import Link from "next/link";
 import "./globals.css";
 import { currentUser } from "@/lib/auth";
-import { logout } from "./actions";
+import { Logo } from "@/components/Logo";
+import { UserMenu } from "@/components/UserMenu";
+
+// Both faces cover Vietnamese, which chunk meanings are written in.
+const gotisch = Grenze_Gotisch({ subsets: ["latin", "vietnamese"], variable: "--font-gotisch" });
+const franklin = Libre_Franklin({ subsets: ["latin", "vietnamese"], variable: "--font-franklin" });
 
 export const metadata: Metadata = { title: "Eng Bloom", description: "Speaking practice, lesson by lesson" };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const u = await currentUser();
   return (
-    <html lang="en">
+    <html lang="en" className={`${gotisch.variable} ${franklin.variable}`}>
       <body className="min-h-screen">
-        <header className="border-b bg-white">
-          <div className="mx-auto flex max-w-5xl items-center gap-4 px-4 py-3">
-            <Link href="/" className="text-lg font-bold text-rose-600">🌱 Eng Bloom</Link>
-            {u && (
-              <>
-                <span className="ml-auto text-sm text-slate-500">{u.display_name}</span>
-                {u.role === "student" && <Link href="/student/settings" className="text-sm">Settings</Link>}
-                <form action={logout}><button className="btn-ghost">Log out</button></form>
-              </>
-            )}
-          </div>
-        </header>
-        <main className="mx-auto max-w-5xl px-4 py-6">{children}</main>
+        {u && (
+          <header className="bg-soot text-paper">
+            <div className="wrap flex items-center py-1.5">
+              <Link href="/" className="flex min-h-11 items-center gap-2 font-display text-[30px] leading-none font-semibold"><Logo gap="var(--color-soot)" className="size-9" />Eng Bloom</Link>
+              <UserMenu name={u.display_name} settings={u.role === "student"} />
+            </div>
+          </header>
+        )}
+        <main>{children}</main>
       </body>
     </html>
   );

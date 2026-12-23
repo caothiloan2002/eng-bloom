@@ -39,7 +39,7 @@ export function buildChunkQuiz(chunks: readonly { phrase: string; meaning: strin
 export const percent = (score: number, total: number) => Math.round((score / Math.max(1, total)) * 100);
 
 export function resultMessage(pct: number) {
-  if (pct >= 90) return "Excellent! You really know this part. 🌸";
+  if (pct >= 90) return "Excellent! You really know this part.";
   if (pct >= 70) return "Well done! Review the few mistakes and you are set.";
   if (pct >= 50) return "Not bad. Read the explanations and try again.";
   return "No worries! Listen to the dialogue again and try once more.";

@@ -1,8 +1,7 @@
 // One-off, no-AI import of the Lesson 1 plan: node --conditions=react-server --env-file=.env.local --import tsx scripts/import-lesson1.ts <file.docx>
-import fs from "node:fs";
 import path from "node:path";
 import mammoth from "mammoth";
-import { db, run, one, UPLOAD_DIR } from "../src/lib/db";
+import { run, one } from "../src/lib/db";
 import { LessonData, LessonPrivate } from "../src/lib/lesson-schema";
 
 const file = process.argv[2];
@@ -113,16 +112,14 @@ const priv = LessonPrivate.parse({
 });
 
 const text = (await mammoth.extractRawText({ path: file })).value;
-fs.copyFileSync(file, path.join(UPLOAD_DIR, "source-lesson1.docx"));
-const existing = one<{ id: number }>("select id from lessons where source_name = ?", path.basename(file));
+const existing = await one<{ id: number }>("select id from lessons where source_name = ?", path.basename(file));
 if (existing) {
-  run("update lessons set title = ?, data = ?, private = ?, source_text = ?, version = version + 1 where id = ?", data.title, JSON.stringify(data), JSON.stringify(priv), text, existing.id);
+  await run("update lessons set title = ?, data = ?, private = ?, source_text = ?, version = version + 1 where id = ?", data.title, JSON.stringify(data), JSON.stringify(priv), text, existing.id);
   console.log("updated lesson", existing.id);
 } else {
-  const id = run(
+  const id = (await run(
     "insert into lessons (title, source_name, source_text, data, private) values (?, ?, ?, ?, ?)",
     data.title, path.basename(file), text, JSON.stringify(data), JSON.stringify(priv),
-  ).lastInsertRowid;
+  )).lastInsertRowid;
   console.log("created draft lesson", id);
 }
-db.close();

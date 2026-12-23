@@ -28,7 +28,7 @@ export function MicLevel({ stream }: { stream: MediaStream | null }) {
       analyser.getByteTimeDomainData(data);
       let peak = 0;
       for (const v of data) peak = Math.max(peak, Math.abs(v - 128));
-      if (bar.current) bar.current.style.width = `${Math.min(100, (peak * 100) / 50)}%`;
+      if (bar.current) bar.current.style.transform = `scaleX(${Math.min(1, peak / 50)})`;
       raf = requestAnimationFrame(tick);
     };
     tick();
@@ -38,8 +38,8 @@ export function MicLevel({ stream }: { stream: MediaStream | null }) {
     };
   }, [stream]);
   return (
-    <div className="h-2 w-full rounded bg-slate-100" role="img" aria-label="Microphone level">
-      <div ref={bar} className="h-2 rounded bg-green-500 transition-[width] duration-75" style={{ width: 0 }} />
+    <div className="h-2 w-full bg-rule/40" role="img" aria-label="Microphone level">
+      <div ref={bar} className="h-2 w-full origin-left bg-good" style={{ transform: "scaleX(0)" }} />
     </div>
   );
 }

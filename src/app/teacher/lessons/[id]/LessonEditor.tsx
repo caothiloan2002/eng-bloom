@@ -1,107 +1,202 @@
 "use client";
-import { useActionState, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { startTransition, useActionState, useState } from "react";
+import type { FormState } from "@/app/actions";
 import type { LessonData, LessonPrivate } from "@/lib/lesson-schema";
-import { saveLesson } from "../../actions";
+import { Icon } from "@/components/Icon";
+import { publishLesson, saveLesson } from "../../actions";
 
 type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
 
+const LABEL: Record<string, string> = {
+  title: "Title", level: "Level", objectives: "Objectives", thisOrThat: "Warm-up questions", listeningQuestions: "Open listening questions",
+  listeningQuiz: "Multiple-choice questions", question: "Question", options: "Options", answer: "Correct answer", explain: "Explanation",
+  dialogue: "Turns", speaker: "Speaker", text: "Line", pronunciationNotes: "Pronunciation notes",
+  chunks: "Chunks", phrase: "Phrase", meaning: "Meaning", example: "Example",
+  answers: "Answers", reasons: "Reasons", examples: "Examples", keywords: "Keywords", word: "Word",
+  context: "Situation", studentRole: "Student's role", aiRole: "Partner's role", minChunks: "Chunks to use, at least",
+  prompt: "Question", targetKeywords: "Keywords to use", upgrades: "Sentences", before: "Before", after: "After", note: "Note",
+  homework: "Homework", instructions: "Instructions", slides: "Slides", body: "Text",
+  listeningAnswers: "Listening answers", teacherScript: "Teacher script", pedagogyNotes: "Teaching notes", roleplayTwist: "Role-play twist", counterQuestions: "Counter-questions",
+};
+/** Kept in the data but of no use to the teacher here. */
+const HIDDEN = ["id", "startSec", "endSec"];
+/** What "Add" adds to a list; lists not named here hold plain text. */
+const NEW_ITEM: Record<string, () => Json> = {
+  listeningQuiz: () => ({ question: "", options: ["", "", "", ""], answer: 0, explain: "" }),
+  dialogue: () => ({ speaker: "", text: "", startSec: null, endSec: null }),
+  chunks: () => ({ id: `c-${Date.now().toString(36)}`, phrase: "", meaning: "", example: "" }),
+  "are.keywords": () => ({ word: "", meaning: "" }),
+  upgrades: () => ({ before: "", after: "", note: "" }),
+  homework: () => ({ title: "", instructions: "" }),
+  slides: () => ({ title: "", body: "" }),
+};
+const GROUPS: [string, (keyof LessonData)[]][] = [
+  ["Basics", ["title", "level", "objectives"]],
+  ["Listening", ["thisOrThat", "listeningQuiz", "listeningQuestions"]],
+  ["Dialogue", ["dialogue", "pronunciationNotes"]],
+  ["Chunks", ["chunks"]],
+  ["A.R.E", ["are"]],
+  ["Opinion Talk", ["opinion"]],
+  ["Role-play", ["roleplay"]],
+  ["Sentence upgrades", ["upgrades"]],
+  ["Homework", ["homework"]],
+  ["Slides", ["slides"]],
+];
+
 /** Generic field editor: every field editable, arrays get add/remove (FR-B4). */
-function Field({ value, onChange, path, uncertain }: { value: Json; onChange: (v: Json) => void; path: string; uncertain: string[] }) {
-  const flag = uncertain.includes(path) ? "ring-2 ring-amber-400" : "";
+function Field({ value, onChange, path, label, uncertain }: { value: Json; onChange: (v: Json) => void; path: string; label: string; uncertain: string[] }) {
+  const flag = uncertain.includes(path) ? "outline-3 outline-bulb" : "";
   if (typeof value === "string")
-    return value.length > 60 ? (
-      <textarea className={`input text-sm ${flag}`} rows={2} value={value} onChange={(e) => onChange(e.target.value)} />
-    ) : (
-      <input className={`input text-sm ${flag}`} value={value} onChange={(e) => onChange(e.target.value)} />
-    );
-  if (typeof value === "number" || value === null)
+    // One element for any length: swapping input and textarea while typing would drop the cursor.
+    return <textarea aria-label={label} className={`input field-sizing-content resize-none ${flag}`} rows={1} value={value} onChange={(e) => onChange(e.target.value)} />;
+  if (typeof value === "number") return <input aria-label={label} type="number" min={0} className={`input max-w-28 ${flag}`} value={value} onChange={(e) => onChange(Number(e.target.value))} />;
+  if (Array.isArray(value))
     return (
-      <input
-        type="number"
-        step="0.1"
-        className={`input w-28 text-sm ${flag}`}
-        value={value ?? ""}
-        onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
-      />
-    );
-  if (typeof value === "boolean") return <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />;
-  if (Array.isArray(value)) {
-    const blank = (v: Json): Json =>
-      typeof v === "string" ? "" : typeof v === "number" ? 0 : Array.isArray(v) ? [] : v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, blank(x)])) : null;
-    return (
-      <div className={`space-y-2 ${flag}`}>
+      <div className={`space-y-3 ${flag}`}>
         {value.map((item, i) => (
-          <div key={i} className="flex gap-2 border-l-2 border-rose-100 pl-2">
-            <div className="flex-1">
-              <Field value={item} path={`${path}[${i}]`} uncertain={uncertain} onChange={(v) => onChange(value.map((x, j) => (j === i ? v : x)))} />
+          <div key={i} className={`flex items-start gap-2 ${typeof item === "object" ? "border-t border-rule/60 pt-3" : ""}`}>
+            <div className="min-w-0 flex-1">
+              <Field value={item} label={`${label} ${i + 1}`} path={`${path}[${i}]`} uncertain={uncertain} onChange={(v) => onChange(value.map((x, j) => (j === i ? v : x)))} />
             </div>
-            <button type="button" className="text-red-600" title="Xóa" onClick={() => onChange(value.filter((_, j) => j !== i))}>✕</button>
+            {i > 0 && <button type="button" className="grid size-11 shrink-0 cursor-pointer place-items-center" aria-label={`Move ${label} ${i + 1} up`} onClick={() => onChange(value.with(i - 1, item).with(i, value[i - 1]))}><Icon name="up" /></button>}
+            <button type="button" className="grid size-11 shrink-0 cursor-pointer place-items-center text-pillar-deep" aria-label={`Remove ${label} ${i + 1}`} onClick={() => onChange(value.filter((_, j) => j !== i))}><Icon name="cross" /></button>
           </div>
         ))}
-        <button type="button" className="btn-ghost" onClick={() => onChange([...value, value.length ? blank(value[0]) : ""])}>+ Thêm</button>
+        <button type="button" className="link" onClick={() => onChange([...value, NEW_ITEM[path]?.() ?? ""])}>Add</button>
       </div>
     );
-  }
+  if (!value || typeof value !== "object") return null;
   return (
-    <div className="space-y-2">
-      {Object.entries(value).map(([k, v]) => (
-        <div key={k}>
-          <div className="text-xs font-medium text-slate-500">{k}</div>
-          <Field value={v} path={path ? `${path}.${k}` : k} uncertain={uncertain} onChange={(nv) => onChange({ ...value, [k]: nv })} />
-        </div>
-      ))}
+    <div className="space-y-3">
+      {Object.entries(value).filter(([k]) => !HIDDEN.includes(k)).map(([k, v]) => {
+        const at = path ? `${path}.${k}` : k;
+        const set = (nv: Json) => onChange({ ...value, [k]: nv });
+        return (
+          <div key={k}>
+            <div className="mb-1 text-muted">{LABEL[k] ?? k}</div>
+            {k === "answer" && Array.isArray(value.options) ? (
+              <select aria-label={LABEL.answer} className="input" value={Number(v)} onChange={(e) => set(Number(e.target.value))}>
+                {value.options.map((o, i) => <option key={i} value={i}>{String(o) || `Option ${i + 1}`}</option>)}
+              </select>
+            ) : (
+              <Field value={v} label={LABEL[k] ?? k} path={at} uncertain={uncertain} onChange={set} />
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
 
-export function LessonEditor({ id, sourceText, data: initData, priv: initPriv, audioUrl }: { id: number; sourceText: string; data: LessonData; priv: LessonPrivate; audioUrl: string | null }) {
+type Props = {
+  id: number;
+  published: boolean;
+  students: { id: number; display_name: string; assigned: number }[];
+  sourceText: string;
+  data: LessonData;
+  priv: LessonPrivate;
+  parts: React.ReactNode;
+  unpublish: React.ReactNode;
+};
+
+export function LessonEditor({ id, published, students, sourceText, data: initData, priv: initPriv, parts, unpublish }: Props) {
+  const router = useRouter();
   const [data, setData] = useState(initData);
   const [priv, setPriv] = useState(initPriv);
-  const [state, action, pending] = useActionState(saveLesson.bind(null, id), undefined);
-  const [showScript, setShowScript] = useState(false);
+  const [chosen, setChosen] = useState(() => students.filter((s) => s.assigned).map((s) => s.id));
+  const snapshot = JSON.stringify([data, priv, chosen]);
+  const [saved, setSaved] = useState(snapshot);
+  const dirty = snapshot !== saved;
+  const uncertain = data.uncertain.map((x) => x.replace(/^data\./, ""));
+  // Decided once: a group must not close under the teacher's hands when the flags are cleared.
+  const [open] = useState(() => new Set(uncertain.map((x) => x.split(/[.[]/)[0])));
+
+  // Not a <form>: React would reset the fields after each save.
+  const [state, act, pending] = useActionState(async (_: FormState, todo: "save" | "publish" | "preview"): Promise<FormState> => {
+    const form = new FormData();
+    form.set("data", JSON.stringify(data));
+    form.set("private", JSON.stringify(priv));
+    chosen.forEach((s) => form.append("students", String(s)));
+    const r = await (todo === "publish" ? publishLesson : saveLesson)(id, undefined, form);
+    if (!r?.error) {
+      setSaved(snapshot);
+      if (todo === "preview") router.push(`/teacher/lessons/${id}/preview`);
+    }
+    return r;
+  }, undefined);
+  const go = (todo: "save" | "publish" | "preview") => startTransition(() => act(todo));
 
   return (
-    <form action={action} className="space-y-4">
-      <input type="hidden" name="data" value={JSON.stringify(data)} />
-      <input type="hidden" name="private" value={JSON.stringify(priv)} />
+    <div className="wrap max-w-4xl pt-8">
+      <h1>{data.title}</h1>
+      <p className="mt-2 mb-6 text-muted">{published ? "Published" : "Draft. Students cannot see it yet."}</p>
+
       {data.uncertain.length > 0 && (
-        <p className="rounded-lg bg-amber-50 p-3 text-sm">⚠️ AI chưa chắc ở: {data.uncertain.join(", ")} (viền vàng). Hãy kiểm tra.</p>
-      )}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className="card max-h-[70vh] overflow-auto">
-          <h2 className="mb-2">Bản gốc</h2>
-          <pre className="whitespace-pre-wrap text-sm">{sourceText}</pre>
-        </section>
-        <section className="card max-h-[70vh] space-y-6 overflow-auto">
-          <div>
-            <h2 className="mb-2">Nội dung cho học sinh</h2>
-            <Field value={data as unknown as Json} path="" uncertain={data.uncertain} onChange={(v) => setData(v as unknown as LessonData)} />
-          </div>
-          <div className="rounded-xl bg-slate-50 p-3">
-            <h2 className="mb-2">🔒 Chỉ giáo viên (không bao giờ hiện cho học sinh)</h2>
-            <Field value={priv as unknown as Json} path="" uncertain={[]} onChange={(v) => setPriv(v as unknown as LessonPrivate)} />
-          </div>
-        </section>
-      </div>
-
-      {(audioUrl || data.dialogue.length > 0) && (
-        <section className="card space-y-3">
-          <h2>Audio và script hội thoại</h2>
-          {audioUrl && <audio src={audioUrl} controls className="w-full" />}
-          <button type="button" className="btn-ghost" onClick={() => setShowScript(!showScript)} aria-expanded={showScript}>
-            {showScript ? "🙈 Ẩn script" : "👁 Hiện script"}
-          </button>
-          {showScript && (
-            <pre className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm">{data.dialogue.map((t) => `${t.speaker}: ${t.text}`).join("\n")}</pre>
-          )}
-        </section>
+        <div className="mb-6 flex flex-wrap items-center gap-x-6 gap-y-2 border-2 border-bulb bg-paper p-4">
+          <p className="flex-1 basis-64">The AI was unsure in {data.uncertain.length} {data.uncertain.length === 1 ? "place" : "places"}. Those groups are open, and the fields to check have a yellow outline.</p>
+          <button type="button" className="btn-ghost" onClick={() => setData({ ...data, uncertain: [] })}>I have checked them</button>
+        </div>
       )}
 
-      <div className="sticky bottom-2 flex items-center gap-3">
-        <button className="btn shadow-lg" disabled={pending}>{pending ? "Đang lưu..." : "💾 Lưu nội dung"}</button>
-        {state?.error && <span className="text-sm text-red-700">{state.error}</span>}
-        {state?.ok && <span className="text-sm text-green-700">{state.ok}</span>}
+      <div className="ruled border-y border-rule/60">
+        {GROUPS.map(([name, keys]) => (
+          <details key={name} open={keys.some((k) => open.has(k))}>
+            <summary className="py-2 text-lg">{name}</summary>
+            <div className="space-y-5 pb-8">
+              {name === "Listening" && (
+                <>
+                  <p>Students hear the dialogue read by the browser voice.</p>
+                  <details>
+                    <summary>Script</summary>
+                    <pre className="font-sans whitespace-pre-wrap">{data.dialogue.map((t) => `${t.speaker}: ${t.text}`).join("\n")}</pre>
+                  </details>
+                </>
+              )}
+              {keys.map((k) => (
+                <div key={k}>
+                  {keys.length > 1 && <h2 className="mb-2 font-sans text-lg font-bold">{LABEL[k]}</h2>}
+                  <Field value={data[k] as Json} label={LABEL[k] ?? name} path={k} uncertain={uncertain} onChange={(v) => setData({ ...data, [k]: v })} />
+                </div>
+              ))}
+            </div>
+          </details>
+        ))}
+        <details>
+          <summary className="py-2 text-lg">Teacher only</summary>
+          <div className="pb-8"><Field value={priv as unknown as Json} label="" path="" uncertain={[]} onChange={(v) => setPriv(v as unknown as LessonPrivate)} /></div>
+        </details>
+        {sourceText && (
+          <details>
+            <summary className="py-2 text-lg">Original plan</summary>
+            <pre className="pb-8 font-sans whitespace-pre-wrap">{sourceText}</pre>
+          </details>
+        )}
       </div>
-    </form>
+
+      <section className="my-10">
+        <h2 className="mb-3">Assign to students</h2>
+        <div className="flex flex-wrap gap-x-8">
+          {students.map((s) => (
+            <label key={s.id} className="flex min-h-11 items-center gap-3">
+              <input type="checkbox" name="students" className="size-5" checked={chosen.includes(s.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, s.id] : chosen.filter((x) => x !== s.id))} />
+              {s.display_name}
+            </label>
+          ))}
+          {!students.length && <p>No students yet. Add one on the Lessons page.</p>}
+        </div>
+        {parts}
+        {unpublish}
+      </section>
+
+      <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-3 border-t border-soot bg-stone px-4 py-3">
+        {dirty ? <button type="button" className="btn-ghost" disabled={pending} onClick={() => go("preview")}>Save and preview</button> : <Link href={`/teacher/lessons/${id}/preview`} className="btn-ghost">Preview</Link>}
+        {!published && <button type="button" className="btn-ghost" disabled={pending || !dirty} onClick={() => go("save")}>Save</button>}
+        {/* A published lesson has one save: content and students together, straight to the student. */}
+        <button type="button" className="btn" disabled={pending || (published && !dirty)} onClick={() => go("publish")}>{published ? "Save for students" : "Publish"}</button>
+        <p role="status" className={`min-w-0 flex-1 basis-40 ${state?.error ? "text-pillar-deep" : ""}`}>{pending ? "Saving" : state?.error ?? (dirty ? "Unsaved changes" : state?.ok)}</p>
+      </div>
+    </div>
   );
 }

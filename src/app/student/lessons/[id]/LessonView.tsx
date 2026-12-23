@@ -1,11 +1,12 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { LessonData } from "@/lib/lesson-schema";
+import { lessonSteps, PART_LABEL, type Part } from "@/lib/steps";
+import { LessonWindow } from "@/components/LessonWindow";
 import { SpeakButton } from "@/components/SpeakButton";
-import { AreBuilder, Disappearing, Flashcards, ListenDialogue, OpinionTalk, Quiz } from "./activities";
-
-const FILTERS = ["All", "Listening", "Dialogue", "Chunks", "Speaking", "Role-play", "Homework"] as const;
-type Filter = (typeof FILTERS)[number];
+import { AreBuilder, Disappearing, Flashcards, ListenDialogue, OpinionTalk, Quiz, ReadDialogue } from "./activities";
+import { PartActive } from "./PartActive";
+import type { PastRecording } from "./SpeakTask";
 
 export type Props = {
   lessonId: number;
@@ -13,146 +14,153 @@ export type Props = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   activities: Record<string, any>;
   progress: Record<string, { state: string; due: number }>;
-  history: { id: number; activity_type: string; score: number | null; created_at: string; audio_path: string | null }[];
-  audioUrl: string | null;
+  /** Activity types with at least one attempt. */
+  tried: string[];
+  history: PastRecording[];
   canRecord: boolean;
   voiceConsent: boolean;
 };
 
-function Section({ id, title, group, filter, children }: { id: string; title: string; group: Filter | Filter[]; filter: Filter; children: React.ReactNode }) {
-  if (filter !== "All" && ![group].flat().includes(filter)) return null;
-  return (
-    <section id={id} className="card scroll-mt-20 space-y-3">
-      <h2>{title}</h2>
-      {children}
-    </section>
-  );
-}
+const onHash = (f: () => void) => {
+  const changed = () => {
+    // Tells the Next router about the new hash; otherwise the refresh after a save puts the old one back.
+    history.replaceState(null, "", location.href);
+    f();
+  };
+  window.addEventListener("hashchange", changed);
+  return () => window.removeEventListener("hashchange", changed);
+};
 
+/** One part of the lesson at a time. The address (#opinion) says which, so links and the browser's Back button work. */
 export function LessonView(p: Props) {
   const { data: d, activities: a } = p;
-  const [filter, setFilter] = useState<Filter>("All");
-  const [showScript, setShowScript] = useState(false);
-  const key = `eb-filter-${p.lessonId}`;
+  const { steps, next } = lessonSteps(d, Object.keys(a), p.tried);
+  const parts = steps.flatMap((s) => s.parts);
+  const hash = useSyncExternalStore(onHash, () => location.hash.slice(1), () => "");
+  const [first] = useState(next ?? parts[0]); // fixed, so finishing a part does not move the student on by itself
+  const now = parts.find((x) => x === hash) ?? first;
+  const at = parts.indexOf(now);
+  const step = steps.find((s) => s.parts.includes(now));
 
-  // Remember the chosen filter. Deep links (#type from "Review today") show everything.
+  const top = useRef<HTMLDivElement>(null);
+  const shown = useRef(now);
   useEffect(() => {
-    const saved = localStorage.getItem(key) as Filter | null;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (saved && FILTERS.includes(saved) && !location.hash) setFilter(saved);
-  }, [key]);
-  const choose = (f: Filter) => {
-    setFilter(f);
-    localStorage.setItem(key, f);
+    if (shown.current === now) return;
+    shown.current = now;
+    speechSynthesis.cancel();
+    document.querySelectorAll("audio").forEach((x) => x.pause());
+    top.current?.scrollIntoView();
+    top.current?.querySelector<HTMLElement>("section:not([hidden]) h2")?.focus({ preventScroll: true });
+  }, [now]);
+
+  const rec = { lessonId: p.lessonId, canRecord: p.canRecord, voiceConsent: p.voiceConsent, history: p.history };
+  const link = (x: Part) => `#${x}`;
+  const nextStep = steps.find((s) => s.parts.includes(parts[at + 1]));
+
+  const body: Record<Part, React.ReactNode> = {
+    quiz: (
+      <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[2fr_3fr]">
+        <div className="space-y-6">
+        {d.thisOrThat.length > 0 && (
+          <details>
+            <summary>Warm up first: this or that?</summary>
+            <ul className="list-disc space-y-1 pb-3 pl-6">{d.thisOrThat.map((q, i) => <li key={i}>{q}</li>)}</ul>
+          </details>
+        )}
+        <ListenDialogue dialogue={d.dialogue} />
+        <details>
+          <summary>Show script</summary>
+          <pre className="font-sans whitespace-pre-wrap pb-3">{d.dialogue.map((t) => `${t.speaker}: ${t.text}`).join("\n")}</pre>
+          {d.pronunciationNotes.length > 0 && <ul className="list-disc pb-3 pl-6 text-muted">{d.pronunciationNotes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+        </details>
+        </div>
+        <div className="border-rule/60 max-lg:border-t max-lg:pt-5 lg:border-l lg:pl-10">
+          {a.quiz ? <Quiz lessonId={p.lessonId} type="quiz" questions={a.quiz.questions} transcript={d.dialogue} /> : <ul className="list-decimal pl-6">{d.listeningQuestions.map((q, i) => <li key={i}>{q}</li>)}</ul>}
+        </div>
+      </div>
+    ),
+    flashcards: a.flashcards && (
+      <>
+        <Flashcards lessonId={p.lessonId} chunks={d.chunks} progress={p.progress} />
+        <details>
+          <summary>See all chunks</summary>
+          <dl className="ruled">
+            {d.chunks.map((c) => (
+              <div key={c.id} className="grid gap-x-6 py-3 sm:grid-cols-2">
+                <dt><SpeakButton text={c.phrase} className="text-left font-bold" label={`Listen to ${c.phrase}`}>{c.phrase}</SpeakButton></dt>
+                <dd>{c.meaning}{c.example && <span className="block text-muted italic">{c.example}</span>}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      </>
+    ),
+    chunkquiz: a.chunkquiz && <Quiz lessonId={p.lessonId} type="chunkquiz" questions={a.chunkquiz.questions} />,
+    disappearing: a.disappearing && <Disappearing {...rec} levels={a.disappearing.levels} />,
+    are: a.are && <AreBuilder {...rec} are={a.are} prompt={d.opinion.prompt} />,
+    opinion: a.opinion && <OpinionTalk {...rec} opinion={a.opinion} chunks={d.chunks} meanings={d.are.keywords} />,
+    roleplay: (
+      <>
+        {a.roleplay && (
+          <dl className="ruled [&>div]:py-3 [&_dt]:font-bold">
+            <div><dt>Situation</dt><dd>{a.roleplay.context}</dd></div>
+            <div><dt>You are</dt><dd>{a.roleplay.studentRole}</dd></div>
+            <div><dt>You are talking to</dt><dd>{a.roleplay.aiRole}</dd></div>
+            <div><dt>Your goal</dt><dd>Use at least {a.roleplay.minChunks} chunks from this lesson. Practise it with your teacher.</dd></div>
+          </dl>
+        )}
+        {d.upgrades.length > 0 && (
+          <div>
+            <h3>Sentence upgrade</h3>
+            <ul className="ruled">
+              {d.upgrades.map((u, i) => (
+                <li key={i} className="py-3">
+                  <s className="text-muted">{u.before}</s>
+                  <div><SpeakButton text={u.after} className="text-left font-bold">{u.after}</SpeakButton></div>
+                  {u.note && <span className="text-muted">{u.note}</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </>
+    ),
+    homework: (
+      <>
+        <ReadDialogue {...rec} dialogue={d.dialogue} />
+        <details>
+          <summary>All homework for this lesson</summary>
+          <dl className="ruled">{d.homework.map((h, i) => <div key={i} className="py-3"><dt className="font-bold">{h.title}</dt><dd>{h.instructions}</dd></div>)}</dl>
+        </details>
+      </>
+    ),
   };
 
-  const recordProps = { lessonId: p.lessonId, canRecord: p.canRecord, voiceConsent: p.voiceConsent };
-
   return (
-    <div className="space-y-5">
-      <h1>{d.title}</h1>
-      {d.objectives.length > 0 && <p className="text-sm text-slate-600">🎯 Goals: {d.objectives.join(" · ")}</p>}
-      <div className="sticky top-0 z-10 -mx-1 flex flex-wrap gap-2 bg-rose-50/90 px-1 py-2 backdrop-blur">
-        {FILTERS.map((f) => (
-          <button key={f} onClick={() => choose(f)} className={`rounded-full px-3 py-1 text-sm ${filter === f ? "bg-rose-600 text-white" : "bg-white border"}`}>
-            {f}
-          </button>
-        ))}
-      </div>
-
-      {d.thisOrThat.length > 0 && (
-        <Section id="warmup" title="1. Warm-up: This or That" group="Speaking" filter={filter}>
-          <ul className="list-disc pl-6">{d.thisOrThat.map((q, i) => <li key={i}>{q}</li>)}</ul>
-        </Section>
-      )}
-
-      <Section id="quiz" title="2a. Listen and catch the main idea" group={["Listening", "Dialogue"]} filter={filter}>
-        {p.audioUrl ? <audio src={p.audioUrl} controls className="w-full" /> : <ListenDialogue dialogue={d.dialogue} />}
-        <button type="button" className="btn-ghost" onClick={() => setShowScript(!showScript)} aria-expanded={showScript}>
-          {showScript ? "🙈 Hide script" : "👁 Show script"}
-        </button>
-        {showScript && (
-          <div className="space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
-            <pre className="whitespace-pre-wrap font-sans">{d.dialogue.map((t) => `${t.speaker}: ${t.text}`).join("\n")}</pre>
-            {d.pronunciationNotes.length > 0 && <p className="rounded bg-amber-50 p-2">🗣️ {d.pronunciationNotes.join(" · ")}</p>}
-          </div>
-        )}
-        {a.quiz ? <Quiz lessonId={p.lessonId} type="quiz" questions={a.quiz.questions} transcript={d.dialogue} /> : <ul className="list-decimal pl-6">{d.listeningQuestions.map((q, i) => <li key={i}>{q}</li>)}</ul>}
-      </Section>
-
-      <Section id="flashcards" title="2b. Chunks" group="Chunks" filter={filter}>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {d.chunks.map((c) => (
-            <div key={c.id} className="rounded-lg border p-3">
-              <SpeakButton text={c.phrase} className="font-semibold text-rose-700" label={`Listen to ${c.phrase}`}>{c.phrase}</SpeakButton>
-              <div className="text-sm">{c.meaning}</div>
-              {c.example && <div className="text-sm italic text-slate-500">{c.example}</div>}
-              <div className="mt-1 text-xs text-slate-400">{{ known: "Known", learning: "Learning" }[p.progress[c.id]?.state ?? ""] ?? "New"}</div>
-            </div>
-          ))}
+    <>
+      <div className="night">
+        <div className="wrap grid items-end gap-6 pt-6 pb-4 md:grid-cols-[1fr_minmax(0,34rem)] md:pt-10">
+          <h1 className="max-md:text-[2.1rem] md:self-center">{d.title}</h1>
+          <div ref={top}><LessonWindow steps={steps} current={step?.id} href={(s) => link(s.parts.find((x) => !p.tried.includes(x)) ?? s.parts[0])} /></div>
         </div>
-        {a.flashcards && <Flashcards lessonId={p.lessonId} chunks={d.chunks} progress={p.progress} />}
-        {a.chunkquiz && (
-          <div id="chunkquiz" className="mt-2 space-y-2 border-t pt-3">
-            <h3 className="font-semibold">Chunk quiz</h3>
-            <Quiz lessonId={p.lessonId} type="chunkquiz" questions={a.chunkquiz.questions} />
-          </div>
-        )}
-      </Section>
-
-      {a.disappearing && (
-        <Section id="disappearing" title="3a. Disappearing Dialogue" group="Dialogue" filter={filter}>
-          <Disappearing lessonId={p.lessonId} levels={a.disappearing.levels} />
-        </Section>
-      )}
-
-      <Section id="are" title="3b. The A.R.E framework" group="Speaking" filter={filter}>
-        {a.are ? <AreBuilder lessonId={p.lessonId} are={a.are} /> : <p className="text-sm text-slate-500">No A.R.E framework in this lesson.</p>}
-      </Section>
-
-      {a.roleplay && (
-        <Section id="roleplay" title="4a. Role-play with a Twist" group="Role-play" filter={filter}>
-          <div className="space-y-1 rounded-lg bg-slate-50 p-3 text-sm">
-            <p><b>Situation:</b> {a.roleplay.context}</p>
-            <p><b>Your role:</b> {a.roleplay.studentRole}</p>
-            <p><b>You are talking to:</b> {a.roleplay.aiRole}</p>
-            <p>Use at least {a.roleplay.minChunks} chunks from this lesson.</p>
-          </div>
-          <p className="text-xs text-slate-500">Voice role-play with AI is coming in a later version. Practise with your teacher for now.</p>
-        </Section>
-      )}
-
-      {a.opinion && (
-        <Section id="opinion" title="4b. 1-minute Opinion Talk" group="Speaking" filter={filter}>
-          <OpinionTalk {...recordProps} opinion={a.opinion} history={p.history.filter((h) => h.activity_type === "opinion")} />
-        </Section>
-      )}
-
-      {d.upgrades.length > 0 && (
-        <Section id="upgrades" title="5a. Sentence Upgrade" group="Speaking" filter={filter}>
-          <table className="w-full text-sm">
-            <thead className="text-left text-slate-500"><tr><th>Before</th><th>After</th><th>Note</th></tr></thead>
-            <tbody>
-              {d.upgrades.map((u, i) => (
-                <tr key={i} className="border-t align-top">
-                  <td className="py-1 text-slate-500 line-through">{u.before}</td>
-                  <td><SpeakButton text={u.after} className="text-left font-medium">{u.after}</SpeakButton></td>
-                  <td>{u.note}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Section>
-      )}
-
-      {d.homework.length > 0 && (
-        <Section id="homework" title="5b. Homework" group="Homework" filter={filter}>
-          {d.homework.map((h, i) => (
-            <div key={i} className="rounded-lg border p-3"><b>{h.title}</b><p className="text-sm">{h.instructions}</p></div>
-          ))}
-          <p className="text-xs text-slate-500">Submitting recordings for homework is coming in a later version.</p>
-        </Section>
-      )}
-    </div>
+      </div>
+      {/* These parts have two columns on a computer; the others are one text column. */}
+      <div className={`wrap py-6 sm:py-10 ${["quiz", "are", "opinion"].includes(now) ? "" : "max-w-3xl"}`}>
+        {parts.map((x) => (
+          <PartActive.Provider key={x} value={x === now}>
+            <section id={x} hidden={x !== now} className="sheet space-y-6" aria-labelledby={`h-${x}`}>
+              <h2 id={`h-${x}`} tabIndex={-1} className="outline-none">{PART_LABEL[x]}</h2>
+              {body[x]}
+            </section>
+          </PartActive.Provider>
+        ))}
+        <nav aria-label="Move through the lesson" className="mt-5 flex items-center justify-between gap-3">
+          {at > 0 ? <a href={link(parts[at - 1])} className="link">Back</a> : <span />}
+          {at + 1 < parts.length && (
+            <a href={link(parts[at + 1])} className={p.tried.includes(now) ? "btn" : "btn-ghost"}>Next: {nextStep === step ? PART_LABEL[parts[at + 1]] : nextStep?.label}</a>
+          )}
+        </nav>
+      </div>
+    </>
   );
 }

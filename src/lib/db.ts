@@ -1,12 +1,7 @@
 import "server-only";
-import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
-import path from "node:path";
+import { createClient, type Client } from "@libsql/client";
 import { hashPassword } from "./password";
-
-export const DATA_DIR = path.join(/*turbopackIgnore: true*/ process.cwd(), "data");
-export const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 const SCHEMA = `
 create table if not exists users (
@@ -29,7 +24,6 @@ create table if not exists lessons (
   version integer not null default 1,
   source_name text,
   source_text text,
-  audio_path text,
   data text not null,      -- LessonData json (student-visible)
   private text not null,   -- LessonPrivate json (teacher only, never sent to students)
   updated_at text not null default (datetime('now'))
@@ -64,7 +58,6 @@ create table if not exists attempts (
   activity_type text not null,
   score real,
   details text,
-  audio_path text,
   created_at text not null default (datetime('now'))
 );
 create table if not exists ai_usage (
@@ -76,31 +69,48 @@ create table if not exists ai_usage (
 `;
 
 declare global {
-  var __db: DatabaseSync | undefined;
+  var __db: Promise<Client> | undefined;
 }
 
-function open() {
-  const db = new DatabaseSync(path.join(DATA_DIR, "engbloom.db"));
-  db.exec("pragma journal_mode = wal; pragma foreign_keys = on;");
-  db.exec(SCHEMA);
+/** Turso when TURSO_DATABASE_URL is set (Vercel), otherwise a SQLite file in ./data. Same client, same SQL. */
+function connect() {
+  const url = process.env.TURSO_DATABASE_URL;
+  if (url) return createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN });
+  if (process.env.VERCEL) throw new Error("Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN: Vercel cannot keep a local database file.");
+  fs.mkdirSync("data", { recursive: true });
+  return createClient({ url: "file:data/engbloom.db" });
+}
+
+async function open() {
+  const db = connect();
+  await db.executeMultiple(SCHEMA);
   const { TEACHER_EMAIL, TEACHER_PASSWORD } = process.env;
-  const hasTeacher = db.prepare("select 1 from users where role='teacher'").get();
-  if (!hasTeacher && TEACHER_EMAIL && TEACHER_PASSWORD) {
-    db.prepare(
-      "insert or ignore into users (role, login, display_name, pw_hash) values ('teacher', ?, 'Giáo viên', ?)",
-    ).run(TEACHER_EMAIL.toLowerCase(), hashPassword(TEACHER_PASSWORD));
+  if (TEACHER_EMAIL && TEACHER_PASSWORD && !(await db.execute("select 1 from users where role = 'teacher'")).rows.length) {
+    await db.execute({
+      sql: "insert or ignore into users (role, login, display_name, pw_hash) values ('teacher', ?, 'Teacher', ?)",
+      args: [TEACHER_EMAIL.toLowerCase(), hashPassword(TEACHER_PASSWORD)],
+    });
   }
+  // Installs seeded before the UI became English-only.
+  await db.execute("update users set display_name = 'Teacher' where role = 'teacher' and display_name = 'Giáo viên'");
   return db;
 }
 
-export const db = (globalThis.__db ??= open());
+/** Opened on first use. A failed start is not remembered, so the next request tries again. */
+const db = () =>
+  (globalThis.__db ??= open().catch((e) => {
+    globalThis.__db = undefined;
+    throw e;
+  }));
 
-export type Row = Record<string, string | number | null>;
-// node:sqlite returns null-prototype rows, which React refuses to pass to Client Components: copy them into plain objects.
-const plain = <T>(r: unknown) => (r ? ({ ...(r as object) } as T) : undefined);
-export const one = <T = Row>(sql: string, ...args: (string | number | null)[]) => plain<T>(db.prepare(sql).get(...args));
-export const all = <T = Row>(sql: string, ...args: (string | number | null)[]) => db.prepare(sql).all(...args).map((r) => plain<T>(r) as T);
-export const run = (sql: string, ...args: (string | number | null)[]) => db.prepare(sql).run(...args);
+type Arg = string | number | null;
+export type Row = Record<string, Arg>;
+export const run = async (sql: string, ...args: Arg[]) => (await db()).execute({ sql, args });
+// Rows also carry numeric keys and a length: copy them into the plain objects React can pass to Client Components.
+export const all = async <T = Row>(sql: string, ...args: Arg[]) => (await run(sql, ...args)).rows.map((r) => ({ ...r }) as T);
+export const one = async <T = Row>(sql: string, ...args: Arg[]) => (await all<T>(sql, ...args)).at(0);
+/** All statements succeed, or none does. */
+export const batch = async (...statements: [string, ...Arg[]][]) => (await db()).batch(statements.map(([sql, ...args]) => ({ sql, args })), "write");
 
 /** Vietnam calendar day, used for AI quota and streaks. */
 export const vnDay = (d = new Date()) =>

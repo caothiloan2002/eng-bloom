@@ -82,21 +82,72 @@ export function maskLine(text: string, protectedPhrases: string[], level: 1 | 2)
   return tokens.map((word, i) => ({ word, hidden: hide.has(i) }));
 }
 
-/** Which token indices of `line` did the student say? Greedy in-order match with small lookahead (FR-D9). */
-export function spokenIndices(line: string, transcript: string, lookahead = 3): Set<number> {
-  const target = line.split(/\s+/).filter(Boolean).map((t) => norm(t).join(""));
-  const said = norm(transcript);
+/** Speech recognition writes "how'd" as "how did" or "all right" as "alright": compare stems so a good reading is not marked wrong. */
+const spokenWords = (s: string) => norm(s.replace(/\balright\b/gi, "all right")).map((w) => w.replace(/(n't|'(ll|m|re|ve|d|s))$/, "") || w);
+
+/** Which token indices of `line` did the student say? Longest in-order match, so repeated, extra or skipped words do no harm (FR-D9). */
+export function spokenIndices(line: string, transcript: string): Set<number> {
+  const target = line.split(/\s+/).filter(Boolean).flatMap((t, i) => spokenWords(t).map((w) => ({ w, i })));
+  const said = spokenWords(transcript);
+  const n = target.length;
+  const m = said.length;
+  const best = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let a = n - 1; a >= 0; a--)
+    for (let b = m - 1; b >= 0; b--) best[a][b] = target[a].w === said[b] ? best[a + 1][b + 1] + 1 : Math.max(best[a + 1][b], best[a][b + 1]);
   const hit = new Set<number>();
-  let p = 0;
-  for (let i = 0; i < target.length && p < said.length; i++) {
-    if (!target[i]) continue;
-    for (let k = p; k < Math.min(said.length, p + lookahead + 1); k++) {
-      if (said[k] === target[i]) {
-        hit.add(i);
-        p = k + 1;
-        break;
-      }
-    }
+  let a = 0;
+  let b = 0;
+  while (a < n && b < m) {
+    if (target[a].w === said[b]) {
+      hit.add(target[a].i);
+      a++;
+      b++;
+    } else if (best[a][b + 1] >= best[a + 1][b]) b++; // on a tie keep the earliest word of the line
+    else a++;
   }
   return hit;
 }
+
+export type DialogueLine = { speaker: string; tokens: MaskedToken[] };
+
+/** Every real word counts: used for reading the whole dialogue aloud. */
+export const readTokens = (text: string): MaskedToken[] =>
+  text.split(/\s+/).filter(Boolean).map((word) => ({ word, hidden: norm(word).length > 0 }));
+
+/** How many hidden words of the whole dialogue were said, and which line the student has reached. */
+export function dialogueProgress(lines: DialogueLine[], heard: string) {
+  const tokens = lines.flatMap((l) => l.tokens);
+  const hits = spokenIndices(tokens.map((t) => t.word).join(" "), heard);
+  let line = 0;
+  let base = 0;
+  lines.forEach((l, k) => {
+    const said = l.tokens.filter((_, i) => hits.has(base + i)).length;
+    // Two words are needed so that one stray match does not jump ahead.
+    if (said >= Math.min(2, l.tokens.length)) line = hits.has(base + l.tokens.length - 1) ? k + 1 : k;
+    base += l.tokens.length;
+  });
+  return { hits, line, got: tokens.filter((t, i) => t.hidden && hits.has(i)).length, total: tokens.filter((t) => t.hidden).length };
+}
+
+export type AreCheck = { answer: boolean; reason: boolean; example: boolean };
+
+/**
+ * A.R.E check by signal words, so there is a score without AI.
+ * shortcut: misses an answer/reason/example said without these phrases; the AI check replaces it when AI is on.
+ */
+export function areSignals(text: string, keywords: string[]): AreCheck {
+  const t = norm(text).join(" ");
+  return {
+    answer: /\b(in my opinion|i (really |strongly )?(think|believe|prefer|agree|disagree)|honestly)\b/.test(t),
+    reason: /\b(because|the reason|that's why|so (i|we|you|they)|(helps?|gives?|makes?) (me|us|you|students))\b/.test(t) || keywords.some((k) => containsPhrase(text, k)),
+    example: /\b(for example|for instance|such as|when i)\b/.test(t),
+  };
+}
+export const areCount = (a: AreCheck) => [a.answer, a.reason, a.example].filter(Boolean).length;
+
+/** Speaking activities. Only opinion and are keep audio; homework and disappearing use speech-to-text alone. */
+export const SPEAK_TYPES = ["opinion", "are", "homework", "disappearing"] as const;
+export type SpeakType = (typeof SPEAK_TYPES)[number];
+/** What `attempts.score` means depends on the activity: seconds, parts out of 3, or a 0-1 share. */
+export const scoreText = (type: string, score: number | null) =>
+  score === null ? "—" : type === "opinion" ? `${score}s` : type === "are" ? `${score}/3` : `${Math.round(score * 100)}%`;

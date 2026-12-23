@@ -11,10 +11,11 @@ practice with feedback, and see their progress. Users: 1 teacher, 2-3 grade-10 s
 Use the file map below instead of scanning the repo. Next.js 16 differs from training data: check
 `node_modules/next/dist/docs/` before using an unfamiliar API.
 
-## Stack (phase 1: localhost only)
+## Stack (localhost now, Vercel ready)
 - Next.js 16 App Router + TypeScript + Tailwind 4, Server Actions for all mutations. `cacheComponents` is OFF.
-- SQLite via built-in `node:sqlite` (Node ≥ 22.5; dev machine has Node 26). DB + uploads in `data/` (gitignored).
+- Database: `@libsql/client`, all calls async. Local = SQLite file `data/engbloom.db` (gitignored); Vercel = Turso, chosen when `TURSO_DATABASE_URL` is set. No files are stored: no mp3, no recordings, uploads are only read for their text.
 - AI: one OpenAI-compatible client (`openai` pkg). Local = 9router at `http://localhost:20128/v1`.
+- Teacher chat: Vercel AI SDK 7 (`ai`, `@ai-sdk/react`, `@ai-sdk/google`) with its own `GEMINI_API_KEY`; student data never goes there.
 - Speech-to-text: browser Web Speech API (Chrome/Edge). TTS: `speechSynthesis`. No server STT yet.
 - Auth: own signed cookie (`eb_session`, HMAC with `SESSION_SECRET`), scrypt passwords.
 - Tests: `node:test` run with `tsx` (vitest crashes on Node 26).
@@ -22,7 +23,7 @@ Use the file map below instead of scanning the repo. Next.js 16 differs from tra
 ## Commands
 ```
 npm run dev      # http://localhost:3000; first teacher is created from TEACHER_EMAIL/TEACHER_PASSWORD
-npm test         # pure-logic unit tests (src/**/*.test.ts)
+npm test         # unit tests (src/**/*.test.ts); library.test.ts uses a throwaway database
 npm run lint && npx tsc --noEmit && npm run build
 ```
 Setup: `cp .env.example .env.local`, fill `SESSION_SECRET`, start 9router, connect a free provider in its
@@ -36,32 +37,43 @@ Use the production build (not `npm run dev`). `next.config.ts` allows ngrok orig
 
 ## File map
 ```
-src/lib/db.ts            SQLite schema (all tables) + one/all/run helpers + vnDay(); seeds first teacher
+src/lib/db.ts            schema (all tables) + async one/all/run/batch helpers (always `await`) + vnDay(); seeds first teacher
 src/lib/auth.ts          session cookie, currentUser(), requireUser(role)
 src/lib/ai.ts            llm(system, user, zodSchema) JSON + 1 retry; takeAiQuota() daily limit (FR-E7)
 src/lib/lesson-schema.ts LessonData (student-visible) / LessonPrivate (teacher-only) Zod schemas
 src/lib/lessons.ts       parseLessonText (AI-1), generateActivities (FR-D1; all by code, LLM only drafts a missing listening quiz), labels
 src/lib/quiz.ts          pure: shuffleQuestions, buildChunkQuiz (pattern from C:\Users\admin\nihongo-bloom: quizzes built by code from stored data)
 scripts/                 import-lesson1.mts (no-AI import of the Lesson 1 docx), gen-activities.mts; run with: node --conditions=react-server --env-file=.env.local --import tsx scripts/<file> <arg>
-src/lib/speech.ts        pure: speakingMetrics, maskLine (Disappearing Dialogue), spokenIndices, containsPhrase
+src/lib/speech.ts        pure: speakingMetrics, maskLine, spokenIndices, dialogueProgress (words said + current line), areSignals (A.R.E without AI), scoreText, containsPhrase
 src/lib/srs.ts           pure: chunk spaced repetition (FR-D5)
 src/lib/useSpeech.ts     client hook over Web Speech API with segment timings; speak()
 src/app/actions.ts       login (5-fail lockout), changePassword, logout
-src/app/teacher/         students + upload (page.tsx), actions.ts, lessons/[id] review/publish + LessonEditor
-src/app/student/         home "Hôm nay nên ôn" (page.tsx), actions.ts, lessons/[id] LessonView + activities.tsx
-src/app/api/files/[name] serves audio with access checks
+src/app/teacher/         three lists: lessons, students, recent talks (page.tsx), actions.ts (publishLesson saves the posted lesson first), lessons/[id] review: LessonEditor = foldable groups + one save bar
+src/app/teacher/lessons/new/ small Gemini chat (api/teacher-chat); a finished reply fills the lesson preview by itself (lib/lesson-json.ts validates); .docx/.pdf upload and JSON paste are folded
+src/app/student/         home = current lesson + one button (page.tsx), actions.ts, lessons/[id]: LessonView shows ONE part at a time, chosen by the hash (#quiz, #opinion...); parts stay mounted, PartActive.ts stops mic/voice when the student leaves; activities.tsx; SpeakTask.tsx = the one recorder (record → replay → save → corrections) used by opinion, are (they also need consent); homework and disappearing use it with speech-to-text only, misread words in bold
+src/lib/library.ts       teacher library: listLessons, createLesson (the only insert), duplicateLesson, deleteLesson (also student results), withChunkIds; UI = teacher/LessonLibrary.tsx
+src/lib/steps.ts         pure: the 5 steps (Listen, Chunks, Dialogue, Speak, Homework), what is done, what is next
+src/components/          LessonWindow (stained-glass step nav), Marquee (result sign), Icon, UserMenu, Logo (speaking rose; tab icon = app/icon.svg), FileInput, ActionForm, Replay, SpeakButton
 ```
+
+## Design: Victorian London print, American sign colours
+- All colours, fonts and shared classes are in `globals.css` (`@theme` + `.wrap .btn .btn-ghost .link .input .sheet .ruled .night .marquee`). Use only those names, never raw Tailwind colours (rose-500...).
+- Dark "night" masthead, light page. The stained-glass window is the only showpiece; keep everything else plain.
+- `font-display` (Grenze Gotisch) for titles from 28px; Libre Franklin for the rest. At most one red `.btn` for the next action.
+- No emoji, cards in cards, uppercase labels, "·" strings, arrows in button text, gradients, entrance animations. Few words. Targets ≥ 44px, no sideways scroll at 390px.
+- Pictures (public domain): `public/thames-1845.webp` = F. J. Smyth, London panorama 1845, Wellcome Collection L0023693; `public/over-london-by-rail-1872.webp` = Gustave Doré, Wikimedia Commons `File:Bpt6k10470488 f277.jpg`.
 
 ## Rules
 - Teacher-only content lives in `lessons.private`; student code paths read only `lessons.data`. Never pass `private` to a student page/action.
 - Every number about speaking (seconds, words, keywords, chunks, hesitations) is computed in `speech.ts`, never by the LLM.
-- Quizzes/activities work with no AI: listening quiz options live in `LessonData.listeningQuiz` (teacher-editable), listening uses mp3 if uploaded else browser TTS (`ListenDialogue`).
+- Quizzes/activities work with no AI: listening quiz options live in `LessonData.listeningQuiz` (teacher-editable), listening is always browser TTS (`ListenDialogue`).
 - Every LLM output goes through a Zod schema via `llm()`. Activities are generated once at publish and stored.
 - Every AI call made for a student goes through `takeAiQuota()`; non-AI activities must keep working when quota is out.
-- Student feedback: simple A2 English, kind, max 3 tips, starts with a positive point; Vietnamese UI text.
+- Voice never leaves the browser: opinion/are replay it locally and send only the transcript. The talk is saved first (`saveRecording`, no AI); `coachAttempt` then adds sentence corrections and can be called again later if AI was off.
+- Student feedback: simple A2 English, kind, max 3 tips, starts with a positive point. All UI text, errors and teacher chat replies are English for every role; only lesson content (chunk meanings) may be Vietnamese.
 - Chunk progress is keyed by `chunks[].id`, so editing a lesson keeps progress (FR-B8).
 
 ## Status
-Phase 1 done (localhost): FR-A1/A2/A3/A4/A5, B1-B4, B5 (manual timing), B6, B7, C1-C3, C6, D1-D6, D9, D10,
-E1, E3, E4, E5, E7, E9. Next phases: see `docs/SRS-summary.md`. Deploying to Vercel later needs: SQLite → Postgres
-(e.g. Supabase/Neon), `data/` uploads → blob storage, 9router → hosted free provider (Gemini/Groq) via the same env vars.
+Phase 1 done (localhost): FR-A1/A2/A3/A4/A5, B1-B4, B6, B7, C1-C3, C6, D1-D6, D9, D10,
+E1, E3, E4, E5, E7, E9. Next phases: see `docs/SRS-summary.md`. Deploying to Vercel needs these env vars:
+`TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `SESSION_SECRET`, `TEACHER_EMAIL`, `TEACHER_PASSWORD`, `GEMINI_API_KEY`, and `AI_*` for a hosted provider (9router only runs locally).

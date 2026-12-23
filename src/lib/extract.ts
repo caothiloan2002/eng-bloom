@@ -10,5 +10,5 @@ export async function extractText(name: string, buf: Buffer): Promise<string> {
     const pdf = await getDocumentProxy(new Uint8Array(buf));
     return (await extractText(pdf, { mergePages: true })).text;
   }
-  throw new Error("Chỉ nhận file .docx hoặc .pdf");
+  throw new Error("Only .docx and .pdf files are supported");
 }

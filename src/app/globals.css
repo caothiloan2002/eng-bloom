@@ -1,58 +1,100 @@
 @import "tailwindcss";
 
+@theme {
+  --color-soot: #201d1f;
+  --color-stone: #dfe1dc;
+  --color-paper: #f7f8f5;
+  --color-pillar: #c8102e;
+  --color-pillar-deep: #9f0c24;
+  --color-bulb: #ffc72c;
+  --color-glass: #1f4e8c;
+  --color-good: #0b6e4f;
+  --color-muted: #57534f; /* secondary text on stone and paper */
+  --color-fog: #c9c6c0; /* secondary text on soot */
+  --color-rule: #8b8d86;
+}
+@theme inline {
+  --font-sans: var(--font-franklin), "Franklin Gothic Medium", Arial, sans-serif;
+  --font-display: var(--font-gotisch), "Old English Text MT", Georgia, serif;
+}
+
+/* In a layer, so a Tailwind utility on an element always wins over these classes. */
+@layer components {
+html, body { overflow-x: clip; }
 body {
-  @apply bg-rose-50/40 text-slate-800 text-base;
-  font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+  @apply bg-stone text-soot text-base font-sans;
+  line-height: 1.55;
 }
-.btn {
-  @apply inline-flex items-center gap-1 rounded-lg bg-rose-600 px-4 py-2 font-medium text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer;
-}
-.btn-ghost {
-  @apply inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50 cursor-pointer disabled:opacity-50;
-}
-.input {
-  @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2;
-}
-.card {
-  @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-sm;
-}
-h1 { @apply text-2xl font-bold; }
-h2 { @apply text-lg font-semibold; }
+.wrap { @apply mx-auto w-full max-w-5xl px-4; }
 
-/* ---- motion (all disabled under prefers-reduced-motion) ---- */
-@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
-@keyframes pop { 0% { transform: scale(.96); } 50% { transform: scale(1.04); } 100% { transform: scale(1); } }
-@keyframes shake { 0%,100% { transform: translateX(0); } 20%,60% { transform: translateX(-6px); } 40%,80% { transform: translateX(6px); } }
-@keyframes fall { from { transform: translateY(-20px) rotate(0); opacity: 1; } to { transform: translateY(260px) rotate(320deg); opacity: 0; } }
-@keyframes bloom { from { transform: scale(.4) rotate(-20deg); opacity: 0; } to { transform: none; opacity: 1; } }
+/* Blackletter is for titles only and never below 28px, where it stops being readable. */
+h1, h2, .display { @apply font-display font-semibold; line-height: 1.02; text-wrap: balance; overflow-wrap: break-word; }
+h1 { font-size: clamp(2.5rem, 6vw, 3.75rem); }
+h2 { font-size: clamp(1.9rem, 4vw, 2.4rem); }
+h3 { @apply text-lg font-bold; }
 
-.card { animation: rise .45s ease both; }
-.pop { animation: pop .35s ease; }
+:focus-visible { outline: 3px solid var(--color-glass); outline-offset: 2px; }
+.night :focus-visible, header :focus-visible, .marquee :focus-visible { outline-color: var(--color-bulb); }
+
+.btn, .btn-ghost {
+  @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xs px-5 py-2 font-bold disabled:cursor-default disabled:opacity-50;
+  transition: background-color .15s ease, transform .1s ease;
+}
+.btn { @apply bg-pillar text-paper; }
+.btn:hover:not(:disabled) { @apply bg-pillar-deep; }
+.btn-ghost { @apply border border-soot bg-transparent; }
+.btn-ghost:hover:not(:disabled) { @apply bg-soot/8; }
+.btn:active, .btn-ghost:active { transform: translateY(1px); }
+.link { @apply inline-flex min-h-11 cursor-pointer items-center font-semibold underline underline-offset-4 hover:decoration-2; }
+.input { @apply min-h-11 w-full rounded-xs border border-rule bg-white px-3 py-2.5 text-base; }
+.sheet { @apply border border-soot/70 bg-paper p-5 sm:p-8; }
+.ruled > * + * { @apply border-t border-rule/60; }
+summary { @apply min-h-11 cursor-pointer content-center font-semibold; }
+
+/* ---- night: the masthead, printed over the 1845 Thames panorama ---- */
+.night {
+  @apply text-paper;
+  background:
+    linear-gradient(90deg, rgb(32 29 31 / .97) 0%, rgb(32 29 31 / .88) 38%, rgb(32 29 31 / .6) 100%),
+    url("/thames-1845.webp") 100% 45% / cover var(--color-soot);
+}
+@media (max-width: 640px) {
+  .night { background: linear-gradient(rgb(32 29 31 / .62), rgb(32 29 31 / .93) 55%), url("/thames-1845.webp") 78% 0 / auto 130% var(--color-soot); }
+}
+
+/* ---- motion: only as an answer to something the student did ---- */
+@keyframes pop { 0% { transform: scale(.97); } 50% { transform: scale(1.02); } 100% { transform: scale(1); } }
+@keyframes shake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
+@keyframes chase { to { stroke-dashoffset: -28; } }
+.pop { animation: pop .3s ease; }
 .shake { animation: shake .35s ease; }
-.bloom { animation: bloom .5s cubic-bezier(.2,1.4,.4,1) both; }
-.fall { position: absolute; top: 0; animation: fall 2.2s ease-in forwards; pointer-events: none; }
-.btn, .btn-ghost { transition: transform .12s ease, background-color .15s ease; }
-.btn:active, .btn-ghost:active { transform: scale(.96); }
+.pane .glass { transition: opacity .9s ease; }
 
-.flip { perspective: 900px; cursor: pointer; }
-.flip-inner { position: relative; min-height: 11rem; transition: transform .6s cubic-bezier(.3,1.2,.4,1); transform-style: preserve-3d; }
+/* A theatre sign for results: the bulbs run once round, then stay on. */
+.marquee { @apply relative bg-soot p-7 text-paper; }
+.marquee > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.marquee rect { fill: none; stroke: var(--color-bulb); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 0 14; animation: chase .5s linear 5; }
+
+.flip { perspective: 1000px; }
+.flip-inner { position: relative; min-height: 15rem; transition: transform .5s ease; transform-style: preserve-3d; }
 .flip.on .flip-inner { transform: rotateY(180deg); }
-.face { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; padding: 1rem; text-align: center; border-radius: 1rem; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
-.face.front { background: linear-gradient(135deg, #fff1f2, #ffe4e6); border: 2px solid #fda4af; }
-.face.back { background: linear-gradient(135deg, #f0fdf4, #dcfce7); border: 2px solid #86efac; transform: rotateY(180deg); }
+.face { @apply absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.face.front { @apply bg-soot text-paper; }
+.face.back { @apply border border-soot bg-white; transform: rotateY(180deg); }
+
+/* ---- speaker button: idle, spinner while the voice loads, bars while it speaks ---- */
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes eq { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
+.sp { @apply inline-flex min-h-11 cursor-pointer items-center gap-2; }
+.sp-on { @apply text-pillar; }
+.btn.sp-on { @apply text-paper; }
+.sp-spin { width: 1em; height: 1em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+.sp-eq { display: inline-flex; align-items: flex-end; gap: 2px; width: 1.1em; height: 1em; }
+.sp-eq i { flex: 1; height: 100%; background: currentColor; transform-origin: bottom; animation: eq .8s ease-in-out infinite; }
+.sp-eq i:nth-child(2) { animation-delay: .15s; }
+.sp-eq i:nth-child(3) { animation-delay: .3s; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
-
-/* ---- speaker button: idle → spinner (loading voice) → sound waves (speaking) ---- */
-@keyframes spin { to { transform: rotate(360deg); } }
-@keyframes eq { 0%,100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
-@keyframes ring { 0% { box-shadow: 0 0 0 0 rgb(225 29 72 / .45); } 100% { box-shadow: 0 0 0 10px rgb(225 29 72 / 0); } }
-.sp { display: inline-flex; align-items: center; gap: .4rem; }
-.sp-on { background: #ffe4e6 !important; border-color: #fb7185 !important; color: #be123c !important; animation: ring 1s ease-out infinite; }
-.sp-spin { width: 1em; height: 1em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
-.sp-eq { display: inline-flex; align-items: flex-end; gap: 2px; width: 1.1em; height: 1em; }
-.sp-eq i { flex: 1; height: 100%; background: currentColor; border-radius: 1px; transform-origin: bottom; animation: eq .8s ease-in-out infinite; }
-.sp-eq i:nth-child(2) { animation-delay: .15s; }
-.sp-eq i:nth-child(3) { animation-delay: .3s; }

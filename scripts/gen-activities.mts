@@ -2,4 +2,4 @@
 import { generateActivities, activitiesFor } from "../src/lib/lessons";
 const id = Number(process.argv[2]);
 console.log("warning:", await generateActivities(id));
-for (const a of activitiesFor(id, false)) console.log(a.type, a.payload.length, "bytes");
+for (const a of await activitiesFor(id, false)) console.log(a.type, a.payload.length, "bytes");

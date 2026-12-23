@@ -7,11 +7,15 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test src/**/*.test.ts",
+    "test": "tsx --conditions=react-server --test src/**/*.test.ts",
     "share": "node --conditions=react-server --env-file=.env.local --import tsx scripts/check-share-safe.mts && next build && next start -p 3000",
     "set-password": "node --conditions=react-server --env-file=.env.local --import tsx scripts/set-password.mts"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.148",
+    "@ai-sdk/react": "^4.0.214",
+    "@libsql/client": "^0.18.0",
+    "ai": "^7.1.18",
     "mammoth": "^1.13.1",
     "next": "16.5.3",
     "openai": "^7.79.0",

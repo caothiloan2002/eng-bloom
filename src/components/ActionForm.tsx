@@ -20,8 +20,8 @@ export function ActionForm({
     <form action={formAction} className={className}>
       {children}
       <button className="btn" disabled={pending}>{pending ? pendingText : submit}</button>
-      {state?.error && <p className="text-red-700 text-sm">{state.error}</p>}
-      {state?.ok && <p className="text-green-700 text-sm">{state.ok}</p>}
+      {state?.error && <p role="alert" className="whitespace-pre-wrap text-pillar-deep">{state.error}</p>}
+      {state?.ok && <p role="status" className="text-good">{state.ok}</p>}
     </form>
   );
 }

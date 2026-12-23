@@ -42,7 +42,7 @@ export async function currentUser(): Promise<User | null> {
   const expected = sign(`${id}.${exp}`);
   if (!mac || mac.length !== expected.length || !timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return null;
   if (Number(exp) < Date.now()) return null;
-  const u = one<User>(
+  const u = await one<User>(
     "select id, role, login, display_name, must_change_pw, parent_consent, voice_consent_at, disabled from users where id = ?",
     Number(id),
   );

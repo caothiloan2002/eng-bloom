@@ -1,0 +1,35 @@
+import { createGoogle } from "@ai-sdk/google";
+import { convertToModelMessages, createUIMessageStreamResponse, streamText, toUIMessageStream, type UIMessage } from "ai";
+import { z } from "zod";
+import { currentUser } from "@/lib/auth";
+import { ParsedLesson } from "@/lib/lesson-schema";
+
+const INSTRUCTIONS = `You help a Vietnamese English teacher build 1-1 Speaking lessons (grade 10, B1 vocabulary, A1 speaking). Reply in simple English, briefly.
+When the teacher pastes JSON or notes, or asks for a lesson, answer with ONE complete lesson in a single \`\`\`json block that matches the JSON Schema below, then at most 3 short lines on what you drafted or were unsure about.
+- When the teacher asks for a change, send the whole updated lesson again, not a fragment.
+- Copy the teacher's content verbatim into the right fields, whatever shape their JSON has. Write new content only for what they ask you to write, and tell them which parts are new.
+- "data" is shown to students and is in English. "private" is teacher-only: model answers, teacher script, pedagogy notes, the role-play twist, counter questions. Never put those in "data".
+- chunks[].id: short stable unique slug, e.g. "how-did-go". listeningQuiz[].answer: index of the right option, 4 options each. dialogue startSec/endSec: null.
+- Unknown field: leave it empty and add its path to data.uncertain.
+JSON Schema:
+${JSON.stringify(z.toJSONSchema(ParsedLesson))}`;
+
+/** Teacher-only Gemini chat that drafts lesson JSON. It never writes to the database: createLessonFromJson does, after validation. */
+export async function POST(req: Request) {
+  const u = await currentUser();
+  if (u?.role !== "teacher" || u.must_change_pw) return new Response("Only the teacher can use this chat.", { status: 403 });
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return new Response("GEMINI_API_KEY is missing. Get a free key at aistudio.google.com/apikey, add it to .env.local, then restart the app.", { status: 503 });
+
+  const { messages }: { messages: UIMessage[] } = await req.json();
+  const result = streamText({
+    model: createGoogle({ apiKey })(process.env.GEMINI_MODEL || "gemini-3.8-flash"),
+    instructions: INSTRUCTIONS,
+    messages: await convertToModelMessages(messages),
+    abortSignal: req.signal,
+  });
+  return createUIMessageStreamResponse({
+    // Only the teacher sees this, and "quota exceeded" or "model not found" is what they need to know.
+    stream: toUIMessageStream({ stream: result.stream, onError: (e) => `Gemini error: ${e instanceof Error ? e.message : String(e)}` }),
+  });
+}
