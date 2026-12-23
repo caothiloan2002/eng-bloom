@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { activitiesFor, generateActivities, getLesson, lessonData } from "@/lib/lessons";
+import { activitiesFor, generateActivities, audioUrls, getLesson, lessonData } from "@/lib/lessons";
 import { LessonView } from "@/app/student/lessons/[id]/LessonView";
 
 /** Teacher sees exactly what a student sees (FR: teacher preview). Nothing is saved from here. */
@@ -26,7 +26,7 @@ export default async function PreviewLesson({ params }: PageProps<"/teacher/less
         progress={{}}
         tried={[]}
         history={[]}
-        audioUrl={l.audio_path ? `/api/files/${l.audio_path}` : null}
+        audio={await audioUrls(id)}
         canRecord
         voiceConsent
       />

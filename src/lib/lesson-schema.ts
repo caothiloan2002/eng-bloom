@@ -1,5 +1,14 @@
 import { z } from "zod";
 
+const Dialogue = z.array(
+  z.object({
+    speaker: z.string(),
+    text: z.string(),
+    startSec: z.number().nullable().default(null),
+    endSec: z.number().nullable().default(null),
+  }),
+);
+
 /** Student-visible lesson content (SRS §4). */
 export const LessonData = z.object({
   title: z.string(),
@@ -11,16 +20,11 @@ export const LessonData = z.object({
   listeningQuiz: z
     .array(z.object({ question: z.string(), options: z.array(z.string()), answer: z.number().int().default(0), explain: z.string().default("") }))
     .default([]),
-  dialogue: z
-    .array(
-      z.object({
-        speaker: z.string(),
-        text: z.string(),
-        startSec: z.number().nullable().default(null),
-        endSec: z.number().nullable().default(null),
-      }),
-    )
-    .default([]),
+  /** Script of the first audio, which is also the dialogue the student practises. Its mp3 is stored under `audioId`. */
+  dialogue: Dialogue.default([]),
+  audioId: z.string().default("main"),
+  /** Further audios, for listening only. Use tracks() in script.ts to read all of them. */
+  moreAudio: z.array(z.object({ id: z.string(), dialogue: Dialogue.default([]) })).default([]),
   pronunciationNotes: z.array(z.string()).default([]),
   chunks: z
     .array(z.object({ id: z.string(), phrase: z.string(), meaning: z.string(), example: z.string().default("") }))

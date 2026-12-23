@@ -10,7 +10,7 @@ process.chdir(fs.mkdtempSync(path.join(os.tmpdir(), "eb-test-")));
 
 it("creates, duplicates and deletes lessons without touching the other copy", async () => {
   const { all, one, run } = await import("./db");
-  const { createLesson, deleteLesson, duplicateLesson, listLessons, setAudio } = await import("./library");
+  const { createLesson, deleteLesson, duplicateLesson, listLessons, setAudio, updateLesson } = await import("./library");
 
   const chunk = { phrase: "Come over", meaning: "ghé chơi", example: "" };
   const data = LessonData.parse({ title: "Weekend plans", level: "B1", chunks: [{ ...chunk, id: "come-over" }, { ...chunk, id: "" }, { ...chunk, id: "come-over" }] });
@@ -27,8 +27,8 @@ it("creates, duplicates and deletes lessons without touching the other copy", as
   await run("insert into attempts (student_id, lesson_id, activity_type) values (9, ?, 'opinion')", id);
 
   const audio = () => all<{ name: string; data: ArrayBuffer }>("select name, data from audio");
-  await setAudio(id, ".mp3", new Uint8Array([1, 2]));
-  await setAudio(id, ".mp3", new Uint8Array([7, 0, 255]));
+  await setAudio(id, "main", ".mp3", new Uint8Array([1, 2]));
+  await setAudio(id, "main", ".mp3", new Uint8Array([7, 0, 255]));
   const copy = (await duplicateLesson(id))!;
   const stored = await audio();
   assert.equal(stored.length, 1, "replaced audio is gone, and a copy stores nothing new");
@@ -44,8 +44,14 @@ it("creates, duplicates and deletes lessons without touching the other copy", as
   assert.deepEqual((await listLessons()).map((l) => l.id), [copy]);
   assert.equal((await all("select 1 from attempts union all select 1 from chunk_progress union all select 1 from assignments")).length, 0);
   assert.equal((await audio()).length, 1, "the copy still uses this audio");
+
+  await setAudio(copy, "b", ".mp3", new Uint8Array([5]));
+  assert.equal((await audio()).length, 2, "two audios in one lesson");
+  await updateLesson(copy, LessonData.parse({ title: "T", audioId: "b" }), LessonPrivate.parse({}));
+  assert.deepEqual((await audio()).map((a) => [...new Uint8Array(a.data)]), [[5]], "saving without a track drops only its audio");
   await deleteLesson(copy);
   assert.equal((await audio()).length, 0);
+  assert.equal((await all("select 1 from lesson_audio")).length, 0);
 });
 
 it("stops giving AI turns at the daily limit, even for parallel requests", async () => {
@@ -53,4 +59,13 @@ it("stops giving AI turns at the daily limit, even for parallel requests", async
   const { takeAiQuota } = await import("./ai");
   const turns = await Promise.all(Array.from({ length: 5 }, () => takeAiQuota(9)));
   assert.equal(turns.filter(Boolean).length, 3);
+});
+
+it("moves the single audio of an old lesson to its first track, once", async () => {
+  const { all, run } = await import("./db");
+  await run("insert into lessons (id, title, data, private, audio_path) values (50, 'Old', '{}', '{}', 'old.mp3')");
+  for (let i = 0; i < 2; i++) {
+    globalThis.__db = undefined; // as after a restart
+    assert.deepEqual(await all("select track, name from lesson_audio where lesson_id = 50"), [{ track: "main", name: "old.mp3" }]);
+  }
 });

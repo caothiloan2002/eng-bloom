@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { LessonData } from "@/lib/lesson-schema";
+import { scriptText, tracks } from "@/lib/script";
 import { lessonSteps, PART_LABEL, type Part } from "@/lib/steps";
 import { LessonWindow } from "@/components/LessonWindow";
 import { SpeakButton } from "@/components/SpeakButton";
-import { AreBuilder, Disappearing, Flashcards, ListenDialogue, OpinionTalk, Quiz, ReadDialogue } from "./activities";
+import { AreBuilder, Disappearing, Flashcards, ListenDialogue, OpinionTalk, quiet, Quiz, ReadDialogue } from "./activities";
 import { PartActive } from "./PartActive";
 import type { PastRecording } from "./SpeakTask";
 
@@ -17,7 +18,8 @@ export type Props = {
   /** Activity types with at least one attempt. */
   tried: string[];
   history: PastRecording[];
-  audioUrl: string | null;
+  /** Address of each uploaded audio, by track id; a track without one is read by the browser voice. */
+  audio: Record<string, string>;
   canRecord: boolean;
   voiceConsent: boolean;
 };
@@ -48,8 +50,7 @@ export function LessonView(p: Props) {
   useEffect(() => {
     if (shown.current === now) return;
     shown.current = now;
-    speechSynthesis.cancel();
-    document.querySelectorAll("audio").forEach((x) => x.pause());
+    quiet();
     top.current?.scrollIntoView();
     top.current?.querySelector<HTMLElement>("section:not([hidden]) h2")?.focus({ preventScroll: true });
   }, [now]);
@@ -58,6 +59,7 @@ export function LessonView(p: Props) {
   const link = (x: Part) => `#${x}`;
   const nextStep = steps.find((s) => s.parts.includes(parts[at + 1]));
 
+  const heard = tracks(d).filter((t) => p.audio[t.id] || t.dialogue.length);
   const body: Record<Part, React.ReactNode> = {
     quiz: (
       <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[2fr_3fr]">
@@ -68,15 +70,22 @@ export function LessonView(p: Props) {
             <ul className="list-disc space-y-1 pb-3 pl-6">{d.thisOrThat.map((q, i) => <li key={i}>{q}</li>)}</ul>
           </details>
         )}
-        {p.audioUrl ? <audio src={p.audioUrl} controls className="w-full" /> : <ListenDialogue dialogue={d.dialogue} />}
-        <details>
-          <summary>Show script</summary>
-          <pre className="font-sans whitespace-pre-wrap pb-3">{d.dialogue.map((t) => `${t.speaker}: ${t.text}`).join("\n")}</pre>
-          {d.pronunciationNotes.length > 0 && <ul className="list-disc pb-3 pl-6 text-muted">{d.pronunciationNotes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
-        </details>
+        {heard.map((t, i) => (
+          <section key={t.id} aria-label={`Audio ${i + 1}`} className="space-y-2">
+            {heard.length > 1 && <h3>Audio {i + 1}</h3>}
+            {p.audio[t.id] ? <audio src={p.audio[t.id]} controls className="w-full" onPlay={(e) => quiet(e.currentTarget)} /> : <ListenDialogue dialogue={t.dialogue} />}
+            {t.dialogue.length > 0 && (
+              <details>
+                <summary>Show script</summary>
+                <pre className="font-sans whitespace-pre-wrap pb-3">{scriptText(t.dialogue)}</pre>
+                {i === 0 && d.pronunciationNotes.length > 0 && <ul className="list-disc pb-3 pl-6 text-muted">{d.pronunciationNotes.map((n, k) => <li key={k}>{n}</li>)}</ul>}
+              </details>
+            )}
+          </section>
+        ))}
         </div>
         <div className="border-rule/60 max-lg:border-t max-lg:pt-5 lg:border-l lg:pl-10">
-          {a.quiz ? <Quiz lessonId={p.lessonId} type="quiz" questions={a.quiz.questions} transcript={d.dialogue} /> : <ul className="list-decimal pl-6">{d.listeningQuestions.map((q, i) => <li key={i}>{q}</li>)}</ul>}
+          {a.quiz ? <Quiz lessonId={p.lessonId} type="quiz" questions={a.quiz.questions} transcript={heard.flatMap((t) => t.dialogue)} /> : <ul className="list-decimal pl-6">{d.listeningQuestions.map((q, i) => <li key={i}>{q}</li>)}</ul>}
         </div>
       </div>
     ),

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { all, one } from "@/lib/db";
-import { activitiesFor, getLesson, lessonData } from "@/lib/lessons";
+import { activitiesFor, audioUrls, getLesson, lessonData } from "@/lib/lessons";
 import { LessonView } from "./LessonView";
 
 export default async function StudentLesson({ params }: PageProps<"/student/lessons/[id]">) {
@@ -32,7 +32,7 @@ export default async function StudentLesson({ params }: PageProps<"/student/less
       progress={progress}
       tried={tried}
       history={history}
-      audioUrl={l.audio_path ? `/api/files/${l.audio_path}` : null}
+      audio={await audioUrls(id)}
       canRecord={!!u.parent_consent}
       voiceConsent={!!u.voice_consent_at}
     />

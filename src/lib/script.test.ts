@@ -1,6 +1,7 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { parseScript, scriptText } from "./script";
+import { LessonData } from "./lesson-schema";
+import { parseScript, scriptText, tracks, withScripts, withTracks } from "./script";
 
 const read = (s: string) => parseScript(s).map((t) => [t.speaker, t.text]);
 it("reads turns, wrapped lines, bold names, Windows line ends and names on their own line", () => {
@@ -17,4 +18,11 @@ it("keeps every line of a script without names", () => {
 it("text made from a dialogue reads back the same", () => {
   const d = parseScript("Anna: Hi: you?\nTom: Fine.");
   assert.deepEqual(parseScript(scriptText(d)), d);
+});
+it("pasted scripts replace the copied ones; without them the lesson keeps its own under the ids of the frames", () => {
+  const d = LessonData.parse({ title: "A", dialogue: parseScript("Ai: one"), moreAudio: [{ id: "audio-2", dialogue: parseScript("Ai: two") }] });
+  const read = (x: LessonData) => tracks(x).map((t) => [t.id, scriptText(t.dialogue)]);
+  assert.deepEqual(read(withScripts(d, [{ id: "main", script: "Me: 1" }, { id: "a-1", script: "" }])), [["main", "Me: 1"], ["a-1", ""]]);
+  assert.deepEqual(read(withScripts(d, [{ id: "x", script: " " }])), [["x", "Ai: one"], ["audio-2", "Ai: two"]]);
+  assert.deepEqual(read(withTracks(d, tracks(d).reverse())), [["audio-2", "Ai: two"], ["main", "Ai: one"]]);
 });

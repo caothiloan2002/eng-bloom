@@ -161,11 +161,25 @@ export function Quiz({ lessonId, type, questions, transcript }: { lessonId: numb
 }
 
 /* ---------- Listening without the mp3: read the dialogue aloud with the browser voice (Web Speech API) ---------- */
+let stopVoice: (() => void) | null = null;
+/** Stops every audio and voice of the lesson, so two never play together. */
+export function quiet(except?: HTMLAudioElement) {
+  stopVoice?.();
+  stopVoice = null;
+  speechSynthesis.cancel();
+  document.querySelectorAll("audio").forEach((x) => x !== except && x.pause());
+}
+
 export function ListenDialogue({ dialogue }: { dialogue: LessonData["dialogue"] }) {
   const [state, setState] = useState<SpeakState>("idle");
   const stopped = useRef(false);
 
   async function play() {
+    quiet();
+    stopVoice = () => {
+      stopped.current = true;
+      setState("idle");
+    };
     stopped.current = false;
     setState("loading"); // instant feedback: the browser may need a moment to load the voice
     const names = [...new Set(dialogue.map((t) => t.speaker))];

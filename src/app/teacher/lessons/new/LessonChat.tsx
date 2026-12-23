@@ -1,26 +1,53 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { ActionForm } from "@/components/ActionForm";
+import { AudioFrame } from "@/components/AudioFrame";
 import { FileInput } from "@/components/FileInput";
+import type { FormState } from "@/app/actions";
 import { lastJsonBlock, parseLessonJson } from "@/lib/lesson-json";
 import { lessonPrompt } from "@/lib/lesson-prompt";
-import { createLessonFromJson } from "../../actions";
+import { newTrack, tracks, withScripts } from "@/lib/script";
+import { createLessonFromJson, uploadAudio } from "../../actions";
 
 type Lesson = ReturnType<typeof parseLessonJson>;
+type Frame = { id: string; script: string; file: File | null };
 const textOf = (m: UIMessage) => m.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
 
 /** Small Gemini chat beside the lesson it writes. A finished reply fills the preview by itself: no JSON, no copying. */
 export function LessonChat({ hasKey, children }: { hasKey: boolean; children: React.ReactNode }) {
-  const [lesson, setLesson] = useState<Lesson | null>(null);
+  const router = useRouter();
+  const [draft, setLesson] = useState<Lesson | null>(null);
   const [problem, setProblem] = useState("");
   const [input, setInput] = useState("");
   const [pasted, setPasted] = useState("");
   const [copied, setCopied] = useState("");
   const [plan, setPlan] = useState("");
-  const [script, setScript] = useState("");
-  const [audio, setAudio] = useState<File | null>(null);
+  const [frames, setFrames] = useState<Frame[]>([{ id: "main", script: "", file: null }]);
+  const lesson = draft && { ...draft, data: withScripts(draft.data, frames) };
+  const prompt = lessonPrompt(plan, frames.map((f) => f.script));
+  const setFrame = (id: string, change: Partial<Frame>) => {
+    setFrames((all) => all.map((f) => (f.id === id ? { ...f, ...change } : f)));
+    setCopied("");
+  };
+
+  async function create(): Promise<FormState> {
+    const r = await createLessonFromJson(JSON.stringify(lesson));
+    if ("error" in r) return r;
+    let failed = false;
+    // One request per file: Vercel refuses requests above 4.5 MB.
+    for (const { id, file } of frames) {
+      if (!file) continue;
+      const form = new FormData();
+      form.set("audio", file);
+      const up = await uploadAudio(r.id, id, undefined, form).catch(() => ({ error: "failed" }));
+      if (up?.error) failed = true;
+    }
+    router.push(`/teacher/lessons/${r.id}${failed ? "?audio=failed" : ""}`);
+    return { ok: "Created. Opening the lesson." };
+  }
 
   /** A broken lesson never replaces the last good one. */
   function take(json: string) {
@@ -107,9 +134,7 @@ export function LessonChat({ hasKey, children }: { hasKey: boolean; children: Re
           {lesson ? (
             <>
               <Preview lesson={lesson} />
-              <ActionForm action={(s, form) => { if (audio) form.set("audio", audio); return createLessonFromJson(s, form); }} submit="Create draft" pendingText="Creating" className="mt-8 flex flex-wrap items-center gap-4 border-t border-rule/60 pt-6">
-                <input type="hidden" name="json" value={JSON.stringify(lesson)} />
-              </ActionForm>
+              <ActionForm action={create} submit="Create draft" pendingText={frames.some((f) => f.file) ? "Creating and uploading the audio" : "Creating"} className="mt-8 flex flex-wrap items-center gap-4 border-t border-rule/60 pt-6">{null}</ActionForm>
               <p className="mt-2 text-muted">Students cannot see this lesson until you check and publish it.</p>
             </>
           ) : (
@@ -121,32 +146,40 @@ export function LessonChat({ hasKey, children }: { hasKey: boolean; children: Re
             <summary>Use gemini.google.com</summary>
             <ol className="list-decimal space-y-5 pb-6 pl-5">
               <li>
-                <label className="mb-3 block">
+                <label className="block">
                   Lesson plan
                   <textarea className="input mt-1" rows={6} value={plan} onChange={(e) => { setPlan(e.target.value); setCopied(""); }} placeholder="Paste the plan here, or leave this empty and attach the file in Gemini." />
                 </label>
-                <label className="mb-3 block">
-                  Script of the mp3, for the listening part only
-                  <textarea className="input mt-1" rows={4} value={script} onChange={(e) => { setScript(e.target.value); setCopied(""); }} placeholder={"Anna: Any plans for the weekend?\nTom: Not yet."} />
-                </label>
-                <div className="mb-5"><FileInput name="audio" accept=".mp3,.m4a,.wav" label="The mp3 (.m4a and .wav work too), up to 4 MB" onFile={setAudio} /></div>
+              </li>
+              <li>
+                <p className="mb-2">Audio for the listening part, each with its own script. Leave this empty if you have none.</p>
+                <div className="space-y-4">
+                  {frames.map((f, i) => (
+                    <AudioFrame key={f.id} n={i + 1} script={f.script} onScript={(script) => setFrame(f.id, { script })} onRemove={frames.length > 1 ? () => { setFrames(frames.filter((x) => x !== f)); setCopied(""); } : undefined}>
+                      <FileInput name="audio" accept=".mp3,.m4a,.wav" label=".mp3, .m4a or .wav file, up to 4 MB" onFile={(file) => setFrame(f.id, { file })} />
+                    </AudioFrame>
+                  ))}
+                  <button type="button" className="btn-ghost" onClick={() => setFrames([...frames, { id: newTrack().id, script: "", file: null }])}>Add another audio</button>
+                </div>
+              </li>
+              <li>
                 <p className="mb-2">Copy the prompt and send it to <a className="underline" href="https://gemini.google.com" target="_blank" rel="noreferrer">Gemini</a>.{!plan.trim() && " Attach your plan there, or write a topic in the prompt."}</p>
                 <button
                   type="button"
                   className="btn-ghost"
-                  onClick={() => navigator.clipboard.writeText(lessonPrompt(plan, script)).then(() => setCopied("Copied"), () => setCopied("Could not copy. Open the prompt below and copy it by hand."))}
+                  onClick={() => navigator.clipboard.writeText(prompt).then(() => setCopied("Copied"), () => setCopied("Could not copy. Open the prompt below and copy it by hand."))}
                 >
                   Copy prompt
                 </button>
                 <span role="status" className="ml-3 text-good">{copied}</span>
-                <details><summary>Show the prompt</summary><pre className="max-h-72 overflow-auto bg-paper p-4 font-sans whitespace-pre-wrap">{lessonPrompt(plan, script)}</pre></details>
+                <details><summary>Show the prompt</summary><pre className="max-h-72 overflow-auto bg-paper p-4 font-sans whitespace-pre-wrap">{prompt}</pre></details>
               </li>
               <li>
                 <p className="mb-2">Paste the whole reply here.</p>
                 <textarea className="input" rows={6} value={pasted} onChange={(e) => setPasted(e.target.value)} aria-label="Lesson JSON" />
                 <button type="button" className="btn-ghost mt-2" disabled={!pasted.trim()} onClick={() => take(lastJsonBlock(pasted) ?? pasted)}>Preview</button>
               </li>
-              <li>Choose “Create draft”. The mp3 is saved with the lesson; you can change it later under Listening.</li>
+              <li>Check the lesson at the top of this page, then choose “Create draft”. The audio is saved with it.</li>
             </ol>
           </details>
           <details>
@@ -165,7 +198,7 @@ function Preview({ lesson: { data: d, private: priv } }: { lesson: Lesson }) {
     <div className="space-y-7">
       <h2>{d.title}</h2>
       {d.uncertain.length > 0 && <p>Gemini was unsure in {d.uncertain.length} {d.uncertain.length === 1 ? "place" : "places"}. You will see them when you edit the draft.</p>}
-      {d.dialogue.length > 0 && <div><h3>Dialogue</h3>{d.dialogue.map((t, i) => <p key={i}><b>{t.speaker}:</b> {t.text}</p>)}</div>}
+      {tracks(d).map((a, n) => a.dialogue.length > 0 && <div key={a.id}><h3>{d.moreAudio.length ? `Audio ${n + 1}` : "Dialogue"}</h3>{a.dialogue.map((t, i) => <p key={i}><b>{t.speaker}:</b> {t.text}</p>)}</div>)}
       {d.chunks.length > 0 && (
         <div>
           <h3>Chunks</h3>

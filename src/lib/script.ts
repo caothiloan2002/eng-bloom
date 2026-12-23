@@ -3,6 +3,19 @@ import type { LessonData } from "./lesson-schema";
 type Dialogue = LessonData["dialogue"];
 const NO_NAME = "Narrator";
 
+/** One audio of a lesson with its script. The mp3 is in lesson_audio under this id. */
+export type Track = LessonData["moreAudio"][number];
+export const newTrack = (): Track => ({ id: `a-${Date.now().toString(36)}`, dialogue: [] });
+export const tracks = (d: LessonData): Track[] => [{ id: d.audioId, dialogue: d.dialogue }, ...d.moreAudio];
+export const withTracks = (d: LessonData, [first = newTrack(), ...rest]: Track[]): LessonData => ({ ...d, audioId: first.id, dialogue: first.dialogue, moreAudio: rest });
+
+/** Scripts the teacher pasted win over the ones the AI copied, so the words always match the audio. */
+export function withScripts(d: LessonData, frames: { id: string; script: string }[]): LessonData {
+  if (frames.some((f) => f.script.trim())) return withTracks(d, frames.map((f) => ({ id: f.id, dialogue: parseScript(f.script) })));
+  const own = tracks(d);
+  return withTracks(d, [...frames.map((f, i) => ({ id: f.id, dialogue: own[i]?.dialogue ?? [] })), ...own.slice(frames.length)]);
+}
+
 export const scriptText = (d: Dialogue) => d.map((t) => (t.speaker ? `${t.speaker}: ${t.text}` : t.text)).join("\n");
 
 /**

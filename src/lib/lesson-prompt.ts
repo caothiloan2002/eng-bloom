@@ -4,12 +4,14 @@ const added = (name: string, text: string) => text.trim() && `\n${name}:\n${text
  * Copied by the teacher into gemini.google.com. The lesson follows the plan; the mp3 is only its listening part.
  * The example must stay valid: lesson-json.test.ts checks it.
  */
-export const lessonPrompt = (plan: string, script: string) => `Turn my lesson plan into a 1-1 English speaking lesson.
+export const lessonPrompt = (plan: string, scripts: string[]) => {
+  const given = scripts.filter((s) => s.trim());
+  return `Turn my lesson plan into a 1-1 English speaking lesson.
 ${plan.trim() ? "The plan is at the end of this message." : "The plan is in the file I attach. If there is no file, write a lesson about: [write your topic here]."}
 - The whole lesson follows the plan. Copy its goals, chunks, questions, speaking tasks and homework as they are written.
 - If the plan leaves a part out, write that part to fit the topic of the plan.
 - Model answers, teacher lines, teaching notes and the role-play twist go only in "private".
-${script.trim() ? '- The audio script at the end is only the listening part. Copy every line of it into "dialogue", word for word. If the plan has no listening questions, write 4 about the script. Everything else still follows the plan, not the script.' : '- "dialogue" is the dialogue of the plan, word for word. If the plan has none, write 6 turns.'}
+${given.length ? `- The audio scripts at the end are only the listening part. Copy ${given.length > 1 ? 'script 1 into "dialogue" and each of the others into "moreAudio", as { "id": "audio-2", "dialogue": [...] }' : 'the script into "dialogue"'}, word for word. If the plan has no listening questions, write 4 about ${given.length > 1 ? "each script" : "the script"}. Everything else still follows the plan, not the scripts.` : '- "dialogue" is the dialogue of the plan, word for word. If the plan has none, write 6 turns.'}
 The student is in grade 10: B1 vocabulary, A1 speaking.
 
 Answer with ONE json block that has exactly the structure of the example below. Do not rename or add fields.
@@ -48,4 +50,5 @@ Answer with ONE json block that has exactly the structure of the example below. 
   }
 }
 \`\`\`
-${added("Lesson plan", plan)}${added("Audio script", script)}`;
+${added("Lesson plan", plan)}${given.map((s, i) => added(`Audio script ${i + 1}`, s)).join("")}`;
+};

@@ -21,7 +21,7 @@ it("takes the last complete block", () => {
 });
 
 it("the example in the copied prompt is a valid lesson", () => {
-  assert.equal(parseLessonJson(lastJsonBlock(lessonPrompt("", ""))!).data.title, "Lesson 2: Weekend Plans");
-  assert.match(lessonPrompt("", ""), /write your topic here/);
-  assert.match(lessonPrompt("Unit 2 ", " Anna: Hi! "), /\nLesson plan:\nUnit 2\n\nAudio script:\nAnna: Hi!\n$/);
+  assert.equal(parseLessonJson(lastJsonBlock(lessonPrompt("", [""]))!).data.title, "Lesson 2: Weekend Plans");
+  assert.match(lessonPrompt("", [""]), /write your topic here/);
+  assert.match(lessonPrompt("Unit 2 ", [" Anna: Hi! ", " ", "Tom: Bye."]), /\nLesson plan:\nUnit 2\n\nAudio script 1:\nAnna: Hi!\n\nAudio script 2:\nTom: Bye.\n$/);
 });

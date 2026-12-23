@@ -1,13 +1,11 @@
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { ActionForm } from "@/components/ActionForm";
-import { FileInput } from "@/components/FileInput";
 import { all } from "@/lib/db";
-import { ACTIVITY_LABEL, activitiesFor, getLesson, lessonData, lessonPrivate } from "@/lib/lessons";
-import { toggleActivity, unpublishLesson, uploadAudio } from "../../actions";
+import { ACTIVITY_LABEL, activitiesFor, audioUrls, getLesson, lessonData, lessonPrivate } from "@/lib/lessons";
+import { toggleActivity, unpublishLesson } from "../../actions";
 import { LessonEditor } from "./LessonEditor";
 
-export default async function ReviewLesson({ params }: PageProps<"/teacher/lessons/[id]">) {
+export default async function ReviewLesson({ params, searchParams }: PageProps<"/teacher/lessons/[id]">) {
   await requireUser("teacher");
   const id = Number((await params).id);
   const l = await getLesson(id);
@@ -27,12 +25,8 @@ export default async function ReviewLesson({ params }: PageProps<"/teacher/lesso
       sourceText={l.source_text ?? ""}
       data={lessonData(l)}
       priv={lessonPrivate(l)}
-      audioUrl={l.audio_path ? `/api/files/${l.audio_path}` : null}
-      audioForm={
-        <ActionForm action={uploadAudio.bind(null, id)} submit={l.audio_path ? "Replace audio" : "Upload audio"} pendingText="Uploading" className="flex flex-wrap items-end gap-3 [&_.btn]:border [&_.btn]:border-soot [&_.btn]:bg-transparent [&_.btn]:text-soot">
-          <FileInput name="audio" accept=".mp3,.m4a,.wav" label=".mp3, .m4a or .wav file, up to 4 MB" />
-        </ActionForm>
-      }
+      audio={await audioUrls(id)}
+      audioFailed={(await searchParams).audio === "failed"}
       parts={
         acts.length > 0 && (
           <details>

@@ -24,7 +24,7 @@ create table if not exists lessons (
   version integer not null default 1,
   source_name text,
   source_text text,
-  audio_path text,         -- audio.name; a duplicated lesson points at the same audio
+  audio_path text,         -- not used any more: open() moves it to lesson_audio
   data text not null,      -- LessonData json (student-visible)
   private text not null,   -- LessonPrivate json (teacher only, never sent to students)
   updated_at text not null default (datetime('now'))
@@ -32,6 +32,12 @@ create table if not exists lessons (
 create table if not exists audio (
   name text primary key,   -- random id + file extension
   data blob not null
+);
+create table if not exists lesson_audio (
+  lesson_id integer not null references lessons(id) on delete cascade,
+  track text not null,     -- LessonData audioId or moreAudio[].id
+  name text not null,      -- audio.name; a duplicated lesson points at the same audio
+  primary key (lesson_id, track)
 );
 create table if not exists activities (
   id integer primary key,
@@ -96,6 +102,11 @@ async function open() {
       args: [TEACHER_EMAIL.toLowerCase(), hashPassword(TEACHER_PASSWORD)],
     });
   }
+  // Lessons from when each had a single audio.
+  await db.batch(
+    ["insert or ignore into lesson_audio (lesson_id, track, name) select id, 'main', audio_path from lessons where audio_path is not null", "update lessons set audio_path = null where audio_path is not null"],
+    "write",
+  );
   // Installs seeded before the UI became English-only.
   await db.execute("update users set display_name = 'Teacher' where role = 'teacher' and display_name = 'Giáo viên'");
   return db;

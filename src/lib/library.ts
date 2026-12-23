@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { all, batch, run } from "./db";
 import { getLesson, lessonData, lessonPrivate } from "./lessons";
 import type { LessonData, LessonPrivate } from "./lesson-schema";
+import { tracks } from "./script";
 
 export type LibraryLesson = { id: number; title: string; level: string; status: "draft" | "published"; students: number; attempts: number };
 
@@ -15,30 +16,27 @@ export const listLessons = () =>
      from lessons l order by l.id desc`,
   );
 
-/** Chunk progress is keyed by id, so a new chunk with a blank or repeated id gets its own; existing ids never change (FR-B8). */
-export function withChunkIds(data: LessonData): LessonData {
-  const seen = new Set<string>();
-  const chunks = data.chunks.map((c) => {
-    const id = c.id && !seen.has(c.id) ? c.id : randomUUID();
+function uniqueIds<T extends { id: string }>(items: T[], ...taken: string[]) {
+  const seen = new Set(taken);
+  return items.map((x) => {
+    const id = x.id && !seen.has(x.id) ? x.id : randomUUID();
     seen.add(id);
-    return { ...c, id };
+    return { ...x, id };
   });
-  return { ...data, chunks };
 }
 
+/** Chunk progress and audio are keyed by id, so a blank or repeated id gets its own; other ids never change (FR-B8). */
+export const withIds = (data: LessonData): LessonData => ({ ...data, chunks: uniqueIds(data.chunks), moreAudio: uniqueIds(data.moreAudio, data.audioId) });
+
 /** Adds a draft lesson and returns its id. */
-export async function createLesson(
-  l: { data: LessonData; private: LessonPrivate },
-  from: { sourceName?: string | null; sourceText?: string | null; audioPath?: string | null } = {},
-) {
+export async function createLesson(l: { data: LessonData; private: LessonPrivate }, from: { sourceName?: string | null; sourceText?: string | null } = {}) {
   return Number(
     (await run(
-      "insert into lessons (title, source_name, source_text, audio_path, data, private) values (?, ?, ?, ?, ?, ?)",
+      "insert into lessons (title, source_name, source_text, data, private) values (?, ?, ?, ?, ?)",
       l.data.title,
       from.sourceName ?? null,
       from.sourceText ?? null,
-      from.audioPath ?? null,
-      JSON.stringify(withChunkIds(l.data)),
+      JSON.stringify(withIds(l.data)),
       JSON.stringify(l.private),
     )).lastInsertRowid,
   );
@@ -49,19 +47,28 @@ export async function duplicateLesson(id: number) {
   const l = await getLesson(id);
   if (!l) return null;
   const data = lessonData(l);
-  return createLesson(
-    { data: { ...data, title: `${data.title} (copy)` }, private: lessonPrivate(l) },
-    { sourceName: l.source_name, sourceText: l.source_text, audioPath: l.audio_path },
-  );
+  const copy = await createLesson({ data: { ...data, title: `${data.title} (copy)` }, private: lessonPrivate(l) }, { sourceName: l.source_name, sourceText: l.source_text });
+  await run("insert into lesson_audio (lesson_id, track, name) select ?, track, name from lesson_audio where lesson_id = ?", copy, id);
+  return copy;
 }
 
 /** Removes audio that no lesson points at any more. */
-const DROP_UNUSED_AUDIO: [string] = ["delete from audio where not exists (select 1 from lessons where audio_path = audio.name)"];
+const DROP_UNUSED_AUDIO: [string] = ["delete from audio where not exists (select 1 from lesson_audio where name = audio.name)"];
 
-/** Stores the dialogue audio of a lesson, in place of the old one. */
-export function setAudio(id: number, ext: string, data: Uint8Array) {
+/** Stores the audio of one track, in place of its old one. */
+export function setAudio(id: number, track: string, ext: string, data: Uint8Array) {
   const name = randomUUID() + ext;
-  return batch(["insert into audio (name, data) values (?, ?)", name, data], ["update lessons set audio_path = ? where id = ?", name, id], DROP_UNUSED_AUDIO);
+  return batch(["insert into audio (name, data) values (?, ?)", name, data], ["insert or replace into lesson_audio (lesson_id, track, name) values (?, ?, ?)", id, track, name], DROP_UNUSED_AUDIO);
+}
+
+/** Saves the edited content, and forgets the audio of tracks the teacher removed. */
+export function updateLesson(id: number, data: LessonData, priv: LessonPrivate) {
+  const kept = tracks(data).map((t) => t.id);
+  return batch(
+    ["update lessons set title = ?, data = ?, private = ?, version = version + 1, updated_at = datetime('now') where id = ?", data.title, JSON.stringify(data), JSON.stringify(priv), id],
+    [`delete from lesson_audio where lesson_id = ? and track not in (${kept.map(() => "?").join(",")})`, id, ...kept],
+    DROP_UNUSED_AUDIO,
+  );
 }
 
 /** Deletes a lesson with all student progress and talks for it. Cannot be undone. */
@@ -71,6 +78,7 @@ export const deleteLesson = (id: number) =>
     ["delete from attempts where lesson_id = ?", id],
     ["delete from activities where lesson_id = ?", id],
     ["delete from assignments where lesson_id = ?", id],
+    ["delete from lesson_audio where lesson_id = ?", id],
     ["delete from lessons where id = ?", id],
     DROP_UNUSED_AUDIO,
   );

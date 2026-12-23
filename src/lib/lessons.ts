@@ -4,6 +4,7 @@ import { all, batch, one } from "./db";
 import { llm } from "./ai";
 import { LessonData, LessonPrivate, ParsedLesson } from "./lesson-schema";
 import { maskLine } from "./speech";
+import { scriptText, tracks } from "./script";
 import { buildChunkQuiz } from "./quiz";
 
 export type LessonRow = {
@@ -13,12 +14,14 @@ export type LessonRow = {
   version: number;
   source_name: string | null;
   source_text: string | null;
-  audio_path: string | null;
   data: string;
   private: string;
 };
 
 export const getLesson = (id: number) => one<LessonRow>("select * from lessons where id = ?", id);
+/** Address of each uploaded audio, by track id. */
+export const audioUrls = async (id: number) =>
+  Object.fromEntries((await all<{ track: string; name: string }>("select track, name from lesson_audio where lesson_id = ?", id)).map((r) => [r.track, `/api/files/${r.name}`]));
 export const lessonData = (l: LessonRow) => LessonData.parse(JSON.parse(l.data));
 export const lessonPrivate = (l: LessonRow) => LessonPrivate.parse(JSON.parse(l.private));
 
@@ -27,7 +30,7 @@ Rules:
 - Copy content verbatim from the plan. NEVER invent chunks, answers, dialogue lines or questions that are not in the plan.
 - "data" is shown to students. "private" is teacher-only: suggested teacher lines/scripts, model answers to listening questions, pedagogy notes (e.g. Delayed Error Correction), the role-play plot twist, counter-argument questions for the opinion talk.
 - chunks[].id: short stable slug of the phrase, e.g. "how-did-go". meaning in Vietnamese as written. example: an example sentence from the plan, or "" if none.
-- dialogue: one item per turn, in order, startSec/endSec null.
+- dialogue: one item per turn, in order, startSec/endSec null. audioId: "main". If the plan has more than one audio script, "dialogue" is the first and "moreAudio" has one item for each of the others.
 - slides: the slides shown to students (Slide 1..N), title + body text.
 - opinion.keywords: the A.R.E keywords the student should use. targetKeywords from the lesson goal (default 3).
 - If a section is missing or you are unsure about a field, leave it empty and add its path (e.g. "chunks[2].example") to data.uncertain.`;
@@ -79,7 +82,7 @@ export async function generateActivities(lessonId: number): Promise<string | nul
       `Write a multiple-choice listening quiz for Vietnamese A1-A2 speaking students. One question per listening question given.
 Exactly 4 options each, exactly ONE correct (it must match the teacher's model answer), 3 plausible distractors drawn from the dialogue context, short simple-English explanation. Do not add facts outside the dialogue.`,
       JSON.stringify({
-        dialogue: d.dialogue.map((t) => `${t.speaker}: ${t.text}`),
+        dialogues: tracks(d).map((t) => scriptText(t.dialogue)),
         questions: d.listeningQuestions,
         modelAnswers: p.listeningAnswers,
       }),

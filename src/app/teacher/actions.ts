@@ -69,25 +69,14 @@ export async function uploadLesson(_: FormState, form: FormData): Promise<FormSt
   redirect(`/teacher/lessons/${id}`);
 }
 
-async function readAudio(file: File | null) {
-  const ext = file?.name.match(/\.(mp3|m4a|wav)$/i)?.[0].toLowerCase();
-  if (!file?.size || !ext) throw new Error("Choose an .mp3, .m4a or .wav file.");
-  if (file.size > 4 * MB) throw new Error("The file is larger than 4 MB.");
-  return [ext, new Uint8Array(await file.arrayBuffer())] as const;
-}
-
-/** Draft lesson from JSON, pasted by the teacher or drafted in the Gemini chat, with its mp3 if one was chosen. */
-export async function createLessonFromJson(_: FormState, form: FormData): Promise<FormState> {
+/** Draft lesson from JSON, pasted by the teacher or drafted in the Gemini chat. Its audio is uploaded after it, one file per request. */
+export async function createLessonFromJson(json: string): Promise<{ id: number } | { error: string }> {
   await requireUser("teacher");
-  let id: number;
   try {
-    const audio = form.has("audio") ? await readAudio(form.get("audio") as File) : null;
-    id = await library.createLesson(parseLessonJson(String(form.get("json") || "")));
-    if (audio) await library.setAudio(id, ...audio);
+    return { id: await library.createLesson(parseLessonJson(json)) };
   } catch (e) {
     return { error: (e as Error).message };
   }
-  redirect(`/teacher/lessons/${id}`);
 }
 
 /** Draft lesson with only a title, to fill in by hand. */
@@ -115,19 +104,13 @@ export async function removeLesson(id: number) {
 async function storeLesson(id: number, form: FormData) {
   let data, priv;
   try {
-    data = library.withChunkIds(LessonData.parse(JSON.parse(String(form.get("data")))));
+    data = library.withIds(LessonData.parse(JSON.parse(String(form.get("data")))));
     priv = LessonPrivate.parse(JSON.parse(String(form.get("private"))));
   } catch (e) {
     return `The lesson could not be saved: ${(e as Error).message.slice(0, 300)}`;
   }
   if (!data.title.trim()) return "Give the lesson a title.";
-  await run(
-    "update lessons set title = ?, data = ?, private = ?, version = version + 1, updated_at = datetime('now') where id = ?",
-    data.title,
-    JSON.stringify(data),
-    JSON.stringify(priv),
-    id,
-  );
+  await library.updateLesson(id, data, priv);
   return null;
 }
 
@@ -148,14 +131,14 @@ export async function saveLesson(id: number, _: FormState, form: FormData): Prom
   return { ok: "Saved." };
 }
 
-/** FR-B5: dialogue audio; played in the Listen step. */
-export async function uploadAudio(id: number, _: FormState, form: FormData): Promise<FormState> {
+/** FR-B5: audio of one track; played in the Listen step. */
+export async function uploadAudio(id: number, track: string, _: FormState, form: FormData): Promise<FormState> {
   await requireUser("teacher");
-  try {
-    await library.setAudio(id, ...(await readAudio(form.get("audio") as File | null)));
-  } catch (e) {
-    return { error: (e as Error).message };
-  }
+  const file = form.get("audio") as File | null;
+  const ext = file?.name.match(/\.(mp3|m4a|wav)$/i)?.[0].toLowerCase();
+  if (!file?.size || !ext) return { error: "Choose an .mp3, .m4a or .wav file." };
+  if (file.size > 4 * MB) return { error: "The file is larger than 4 MB." };
+  await library.setAudio(id, track, ext, new Uint8Array(await file.arrayBuffer()));
   revalidatePath(`/teacher/lessons/${id}`);
   return { ok: "Audio uploaded." };
 }

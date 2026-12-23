@@ -4,9 +4,12 @@ import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useState } from "react";
 import type { FormState } from "@/app/actions";
 import type { LessonData, LessonPrivate } from "@/lib/lesson-schema";
-import { parseScript, scriptText } from "@/lib/script";
+import { newTrack, parseScript, scriptText, tracks, withTracks, type Track } from "@/lib/script";
+import { ActionForm } from "@/components/ActionForm";
+import { AudioFrame } from "@/components/AudioFrame";
+import { FileInput } from "@/components/FileInput";
 import { Icon } from "@/components/Icon";
-import { publishLesson, saveLesson } from "../../actions";
+import { publishLesson, saveLesson, uploadAudio } from "../../actions";
 
 type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
 
@@ -98,17 +101,20 @@ type Props = {
   sourceText: string;
   data: LessonData;
   priv: LessonPrivate;
-  audioUrl: string | null;
-  audioForm: React.ReactNode;
+  /** Address of each uploaded audio, by track id. */
+  audio: Record<string, string>;
+  audioFailed: boolean;
   parts: React.ReactNode;
   unpublish: React.ReactNode;
 };
 
-export function LessonEditor({ id, published, students, sourceText, data: initData, priv: initPriv, audioUrl, audioForm, parts, unpublish }: Props) {
+export function LessonEditor({ id, published, students, sourceText, data: initData, priv: initPriv, audio, audioFailed, parts, unpublish }: Props) {
   const router = useRouter();
   const [data, setData] = useState(initData);
   const [priv, setPriv] = useState(initPriv);
-  const [script, setScript] = useState<string | null>(null); // the text while it is being typed; otherwise it comes from the turns
+  const [typing, setTyping] = useState<{ id: string; text: string } | null>(null); // a script while it is being typed; otherwise it comes from the turns
+  const list = tracks(data);
+  const setList = (l: Track[]) => setData(withTracks(data, l));
   const [chosen, setChosen] = useState(() => students.filter((s) => s.assigned).map((s) => s.id));
   const snapshot = JSON.stringify([data, priv, chosen]);
   const [saved, setSaved] = useState(snapshot);
@@ -146,26 +152,30 @@ export function LessonEditor({ id, published, students, sourceText, data: initDa
 
       <div className="ruled border-y border-rule/60">
         {GROUPS.map(([name, keys]) => (
-          <details key={name} open={keys.some((k) => open.has(k))}>
+          <details key={name} open={keys.some((k) => open.has(k)) || (audioFailed && name === "Listening")}>
             <summary className="py-2 text-lg">{name}</summary>
             <div className="space-y-5 pb-8">
               {name === "Listening" && (
                 <>
-                  {audioUrl ? <audio src={audioUrl} controls className="w-full" /> : <p>No audio yet. Students will hear the browser voice.</p>}
-                  {audioForm}
-                  <div>
-                    <h2 className="mb-2 font-sans text-lg font-bold"><label htmlFor="script">Script</label></h2>
-                    <p id="script-help" className="mb-2 text-muted">Paste the words of the audio, one turn per line. They also fill the Dialogue group.</p>
-                    <textarea
-                      id="script"
-                      aria-describedby="script-help"
-                      className="input field-sizing-content max-h-96 min-h-36"
-                      placeholder={"Anna: Any plans for the weekend?\nTom: Not yet."}
-                      value={script ?? scriptText(data.dialogue)}
-                      onChange={(e) => { setScript(e.target.value); setData({ ...data, dialogue: parseScript(e.target.value) }); }}
-                      onBlur={() => setScript(null)}
-                    />
-                  </div>
+                  {audioFailed && <p role="alert" className="border border-pillar bg-paper p-4">The lesson was created, but not every audio was uploaded. Add the missing ones here.</p>}
+                  <p className="text-muted">Each audio has its own script, one turn per line. Audio 1 is also the dialogue students practise later in the lesson.</p>
+                  {list.map((t, i) => (
+                    <AudioFrame
+                      key={t.id}
+                      n={i + 1}
+                      script={typing?.id === t.id ? typing.text : scriptText(t.dialogue)}
+                      onScript={(text) => { setTyping({ id: t.id, text }); setList(list.map((x) => (x === t ? { ...t, dialogue: parseScript(text) } : x))); }}
+                      onBlur={() => setTyping(null)}
+                      onUp={i > 0 ? () => setList(list.with(i - 1, t).with(i, list[i - 1])) : undefined}
+                      onRemove={list.length > 1 || audio[t.id] || t.dialogue.length ? () => setList(list.filter((x) => x !== t)) : undefined}
+                    >
+                      {audio[t.id] ? <audio src={audio[t.id]} controls className="w-full" /> : <p>No audio yet. Students will hear the browser voice.</p>}
+                      <ActionForm action={uploadAudio.bind(null, id, t.id)} submit={audio[t.id] ? "Replace audio" : "Upload audio"} pendingText="Uploading" className="flex flex-wrap items-end gap-3 [&_.btn]:border [&_.btn]:border-soot [&_.btn]:bg-transparent [&_.btn]:text-soot">
+                        <FileInput name="audio" accept=".mp3,.m4a,.wav" label=".mp3, .m4a or .wav file, up to 4 MB" />
+                      </ActionForm>
+                    </AudioFrame>
+                  ))}
+                  <button type="button" className="btn-ghost" onClick={() => setList([...list, newTrack()])}>Add another audio</button>
                 </>
               )}
               {keys.map((k) => (
