@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import { batch, run } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { hashPassword } from "@/lib/password";
@@ -9,6 +10,7 @@ import { activitiesFor, generateActivities, parseLessonText } from "@/lib/lesson
 import { LessonData, LessonPrivate } from "@/lib/lesson-schema";
 import { parseLessonJson } from "@/lib/lesson-json";
 import * as library from "@/lib/library";
+import { withScripts } from "@/lib/script";
 import type { FormState } from "../actions";
 
 const MB = 1024 * 1024; // Vercel refuses requests above 4.5 MB
@@ -48,28 +50,29 @@ export async function resetStudentPassword(id: number, form: FormData) {
   revalidatePath("/teacher");
 }
 
-/** FR-B1, B2, B7: upload plan → extract text → AI parse → draft lesson. */
-export async function uploadLesson(_: FormState, form: FormData): Promise<FormState> {
+const Frames = z.array(z.object({ id: z.string().min(1), script: z.string() })).min(1);
+
+/** FR-B1, B2, B7: upload plan → extract text → AI parse → draft lesson. `frames` are the audio scripts typed beside it; the audio is uploaded after it. */
+export async function uploadLesson(form: FormData): Promise<{ id: number } | { error: string }> {
   await requireUser("teacher");
   const file = form.get("file") as File | null;
   if (!file || !file.size) return { error: "Choose a lesson plan file." };
   if (!/\.(docx|pdf)$/i.test(file.name)) return { error: "Only .docx and .pdf files are supported." };
   if (file.size > 4 * MB) return { error: "The file is larger than 4 MB." };
   const buf = Buffer.from(await file.arrayBuffer());
-  let id: number;
   try {
+    const frames = Frames.parse(JSON.parse(String(form.get("frames"))));
     const text = await extractText(file.name, buf);
     if (text.trim().length < 50) return { error: "No text could be read from this file. Is it a scanned image?" };
     const parsed = await parseLessonText(text);
     parsed.data.title ||= file.name;
-    id = await library.createLesson(parsed, { sourceName: file.name, sourceText: text });
+    return { id: await library.createLesson({ ...parsed, data: withScripts(parsed.data, frames) }, { sourceName: file.name, sourceText: text }) };
   } catch (e) {
     return { error: (e as Error).message };
   }
-  redirect(`/teacher/lessons/${id}`);
 }
 
-/** Draft lesson from JSON, pasted by the teacher or drafted in the Gemini chat. Its audio is uploaded after it, one file per request. */
+/** Draft lesson from JSON: pasted by the teacher, drafted in the Gemini chat, or only a title. Its audio is uploaded after it, one file per request. */
 export async function createLessonFromJson(json: string): Promise<{ id: number } | { error: string }> {
   await requireUser("teacher");
   try {
@@ -77,14 +80,6 @@ export async function createLessonFromJson(json: string): Promise<{ id: number }
   } catch (e) {
     return { error: (e as Error).message };
   }
-}
-
-/** Draft lesson with only a title, to fill in by hand. */
-export async function createBlankLesson(_: FormState, form: FormData): Promise<FormState> {
-  await requireUser("teacher");
-  const title = String(form.get("title") || "").trim();
-  if (!title) return { error: "Give the lesson a title." };
-  redirect(`/teacher/lessons/${await library.createLesson({ data: LessonData.parse({ title }), private: LessonPrivate.parse({}) })}`);
 }
 
 export async function duplicateLesson(id: number) {

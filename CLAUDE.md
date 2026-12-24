@@ -14,8 +14,8 @@ Use the file map below instead of scanning the repo. Next.js 16 differs from tra
 ## Stack (localhost now, Vercel ready)
 - Next.js 16 App Router + TypeScript + Tailwind 4, Server Actions for all mutations. `cacheComponents` is OFF.
 - Database: `@libsql/client`, all calls async. Local = SQLite file `data/engbloom.db` (gitignored); Vercel = Turso, chosen when `TURSO_DATABASE_URL` is set. No files on disk: lesson mp3s are blobs in the `audio` table (max 4 MB, Vercel's request limit), lesson plans are only read for their text, student voice is never stored.
-- AI: one OpenAI-compatible client (`openai` pkg). Local = 9router at `http://localhost:20128/v1`.
-- Teacher chat: Vercel AI SDK 7 (`ai`, `@ai-sdk/react`, `@ai-sdk/google`) with its own `GEMINI_API_KEY`; student data never goes there.
+- AI: `openai` pkg against OpenAI-compatible endpoints. `GEMINI_API_KEY_1`, `_2`, `_3` (Google AI Studio) take turns; `GROQ_API_KEY` is the backup when all fail (3 models, each with its own daily quota).
+- Teacher chat: Vercel AI SDK 7 (`ai`, `@ai-sdk/react`, `@ai-sdk/google`) with the same Gemini keys, one per message (`nextGeminiKey()`), no Groq backup; student data never goes into this chat (talk transcripts do go to Google/Groq through `llm()`).
 - Speech-to-text: browser Web Speech API (Chrome/Edge). TTS: `speechSynthesis`. No server STT yet.
 - Auth: own signed cookie (`eb_session`, HMAC with `SESSION_SECRET`), scrypt passwords.
 - Tests: `node:test` run with `tsx` (vitest crashes on Node 26).
@@ -26,8 +26,8 @@ npm run dev      # http://localhost:3000; first teacher is created from TEACHER_
 npm test         # unit tests (src/**/*.test.ts); library.test.ts uses a throwaway database
 npm run lint && npx tsc --noEmit && npm run build
 ```
-Setup: `cp .env.example .env.local`, fill `SESSION_SECRET`, start 9router, connect a free provider in its
-dashboard, put its key + model id in `AI_API_KEY` / `AI_MODEL`.
+Setup: `cp .env.example .env.local`, fill `SESSION_SECRET`, put a Google AI Studio key in
+`GEMINI_API_KEY_1` (optional: `_2`, `_3`, `GROQ_API_KEY`).
 
 ## Temporary sharing with students (ngrok)
 1. Once: `ngrok config add-authtoken <token from dashboard.ngrok.com>` (and `ngrok update` if it says the agent is too old).
@@ -39,7 +39,7 @@ Use the production build (not `npm run dev`). `next.config.ts` allows ngrok orig
 ```
 src/lib/db.ts            schema (all tables) + async one/all/run/batch helpers (always `await`) + vnDay(); seeds first teacher
 src/lib/auth.ts          session cookie, currentUser(), requireUser(role)
-src/lib/ai.ts            llm(system, user, zodSchema) JSON + 1 retry; takeAiQuota() daily limit (FR-E7)
+src/lib/ai.ts            llm(system, user, zodSchema) JSON + 1 retry, key rotation + Groq backup; takeAiQuota() daily limit (FR-E7)
 src/lib/lesson-schema.ts LessonData (student-visible) / LessonPrivate (teacher-only) Zod schemas
 src/lib/lessons.ts       parseLessonText (AI-1), generateActivities (FR-D1; all by code, LLM only drafts a missing listening quiz), labels
 src/lib/quiz.ts          pure: shuffleQuestions, buildChunkQuiz (pattern from C:\Users\admin\nihongo-bloom: quizzes built by code from stored data)
@@ -49,7 +49,7 @@ src/lib/srs.ts           pure: chunk spaced repetition (FR-D5)
 src/lib/useSpeech.ts     client hook over Web Speech API with segment timings; speak()
 src/app/actions.ts       login (5-fail lockout), changePassword, logout
 src/app/teacher/         three lists: lessons, students, recent talks (page.tsx), actions.ts (publishLesson saves the posted lesson first), lessons/[id] review: LessonEditor = foldable groups + one save bar
-src/app/teacher/lessons/new/ small Gemini chat (api/teacher-chat); a finished reply fills the lesson preview by itself (lib/lesson-json.ts validates); .docx/.pdf upload and JSON paste are folded
+src/app/teacher/lessons/new/ small Gemini chat (api/teacher-chat); a finished reply fills the lesson preview by itself (lib/lesson-json.ts validates); the audio + script frames at the top go with every way to make a lesson (chat, paste, .docx/.pdf, blank: all end in `finish()`), and the chat gets the scripts; 3 tabs: chat, paste from gemini.google.com, upload or blank (all stay mounted)
 src/app/student/         home = current lesson + one button (page.tsx), actions.ts, lessons/[id]: LessonView shows ONE part at a time, chosen by the hash (#quiz, #opinion...); parts stay mounted, PartActive.ts stops mic/voice when the student leaves; activities.tsx; SpeakTask.tsx = the one recorder (record → replay → save → corrections) used by opinion, are (they also need consent); homework and disappearing use it with speech-to-text only, misread words in bold
 src/app/api/files/[name] serves lesson audio from the database with access checks
 src/lib/library.ts       teacher library: listLessons, createLesson (the only insert), duplicateLesson (shares the audio), deleteLesson (also student results), setAudio (one mp3 per track, table lesson_audio; removes audio no lesson uses), withIds, updateLesson; UI = teacher/LessonLibrary.tsx
@@ -78,4 +78,4 @@ src/components/          LessonWindow (stained-glass step nav), Marquee (result 
 ## Status
 Phase 1 done (localhost): FR-A1/A2/A3/A4/A5, B1-B4, B6, B7, C1-C3, C6, D1-D6, D9, D10,
 E1, E3, E4, E5, E7, E9. Next phases: see `docs/SRS-summary.md`. Deploying to Vercel needs these env vars:
-`TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `SESSION_SECRET`, `TEACHER_EMAIL`, `TEACHER_PASSWORD`, `GEMINI_API_KEY`, and `AI_*` for a hosted provider (9router only runs locally).
+`TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `SESSION_SECRET`, `TEACHER_EMAIL`, `TEACHER_PASSWORD`, `GEMINI_API_KEY_1` to `_3`, `GEMINI_MODEL`, `AI_*`, `GROQ_API_KEY`.

@@ -1,6 +1,7 @@
 import { createGoogle } from "@ai-sdk/google";
 import { convertToModelMessages, createUIMessageStreamResponse, streamText, toUIMessageStream, type UIMessage } from "ai";
 import { z } from "zod";
+import { nextGeminiKey } from "@/lib/ai";
 import { currentUser } from "@/lib/auth";
 import { ParsedLesson } from "@/lib/lesson-schema";
 
@@ -19,13 +20,16 @@ ${JSON.stringify(z.toJSONSchema(ParsedLesson))}`;
 export async function POST(req: Request) {
   const u = await currentUser();
   if (u?.role !== "teacher" || u.must_change_pw) return new Response("Only the teacher can use this chat.", { status: 403 });
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return new Response("GEMINI_API_KEY is missing. Get a free key at aistudio.google.com/apikey, add it to .env.local, then restart the app.", { status: 503 });
+  const apiKey = nextGeminiKey();
+  if (!apiKey) return new Response("GEMINI_API_KEY_1 is missing. Get a free key at aistudio.google.com/apikey, add it to .env.local, then restart the app.", { status: 503 });
 
-  const { messages }: { messages: UIMessage[] } = await req.json();
+  const { messages, scripts = [] }: { messages: UIMessage[]; scripts?: string[] } = await req.json();
+  const given = scripts.filter((s) => s.trim());
   const result = streamText({
     model: createGoogle({ apiKey })(process.env.GEMINI_MODEL || "gemini-3.8-flash"),
-    instructions: INSTRUCTIONS,
+    instructions: given.length
+      ? `${INSTRUCTIONS}\n\nThe teacher's audio scripts. Copy them word for word and write the listening questions about them.\n${given.map((s, i) => `Audio script ${i + 1}:\n${s.trim()}`).join("\n\n")}`
+      : INSTRUCTIONS,
     messages: await convertToModelMessages(messages),
     abortSignal: req.signal,
   });
