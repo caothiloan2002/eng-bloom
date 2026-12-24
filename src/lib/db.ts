@@ -71,6 +71,12 @@ create table if not exists attempts (
   details text,
   created_at text not null default (datetime('now'))
 );
+create table if not exists recordings (
+  attempt_id integer primary key, -- the talk; see recordings.ts for who may listen and for how long
+  type text not null,
+  data blob not null,
+  created_at text not null default (datetime('now'))
+);
 create table if not exists ai_usage (
   user_id integer not null,
   day text not null,

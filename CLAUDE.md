@@ -13,7 +13,7 @@ Use the file map below instead of scanning the repo. Next.js 16 differs from tra
 
 ## Stack (localhost now, Vercel ready)
 - Next.js 16 App Router + TypeScript + Tailwind 4, Server Actions for all mutations. `cacheComponents` is OFF.
-- Database: `@libsql/client`, all calls async. Local = SQLite file `data/engbloom.db` (gitignored); Vercel = Turso, chosen when `TURSO_DATABASE_URL` is set. No files on disk: lesson mp3s are blobs in the `audio` table (max 4 MB, Vercel's request limit), lesson plans are only read for their text, student voice is never stored.
+- Database: `@libsql/client`, all calls async. Local = SQLite file `data/engbloom.db` (gitignored); Vercel = Turso, chosen when `TURSO_DATABASE_URL` is set. No files on disk: lesson mp3s are blobs in the `audio` table (max 4 MB, Vercel's request limit), lesson plans are only read for their text, the sound of student talks is a blob in `recordings` for 30 days.
 - AI: `openai` pkg against OpenAI-compatible endpoints. `GEMINI_API_KEY_1`, `_2`, `_3` (Google AI Studio) and the 3 `GROQ_API_KEY` models (each with its own daily quota) take turns, alternating; a failed call goes to the next one.
 - Teacher chat: Vercel AI SDK 7 (`ai`, `@ai-sdk/react`, `@ai-sdk/google`) with the same Gemini keys, one per message (`nextGeminiKey()`), no Groq backup; student data never goes into this chat (talk transcripts do go to Google/Groq through `llm()`).
 - Speech-to-text: browser Web Speech API (Chrome/Edge). TTS: `speechSynthesis`. No server STT yet.
@@ -71,7 +71,7 @@ src/components/          LessonWindow (stained-glass step nav), Marquee (result 
 - Quizzes/activities work with no AI: listening quiz options live in `LessonData.listeningQuiz` (teacher-editable), listening uses the lesson mp3 if there is one, else browser TTS (`ListenDialogue`).
 - Every LLM output goes through a Zod schema via `llm()`. Activities are generated once at publish and stored.
 - Every AI call made for a student goes through `takeAiQuota()`; non-AI activities must keep working when quota is out.
-- Voice never leaves the browser: opinion/are replay it locally and send only the transcript. The talk is saved first (`saveRecording`, no AI); `coachAttempt` then adds sentence corrections and can be called again later if AI was off.
+- Student voice: only opinion/are are stored (`src/lib/recordings.ts`), 30 days, for the teacher and that student (`/api/recordings/[id]`); taking back consent deletes them. The app never sends the sound to an AI (the browser's own speech recognition may use Google/Microsoft servers). Changing any of this means new consent texts and a new `VOICE_KEPT_SINCE` in `auth.ts`. The talk is saved first (`saveRecording`, no AI); `coachAttempt` then adds sentence corrections and can be called again later if AI was off.
 - Student feedback: simple A2 English, kind, max 3 tips, starts with a positive point. All UI text, errors and teacher chat replies are English for every role; only lesson content (chunk meanings) may be Vietnamese.
 - Chunk progress is keyed by `chunks[].id`, so editing a lesson keeps progress (FR-B8).
 

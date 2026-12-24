@@ -2,13 +2,14 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { batch, run } from "@/lib/db";
+import { batch, one, run } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { hashPassword } from "@/lib/password";
 import { extractText } from "@/lib/extract";
 import { activitiesFor, generateActivities, parseLessonText } from "@/lib/lessons";
 import { LessonData, LessonPrivate } from "@/lib/lesson-schema";
 import { parseLessonJson } from "@/lib/lesson-json";
+import { dropRecordingsOf } from "@/lib/recordings";
 import * as library from "@/lib/library";
 import { withScripts } from "@/lib/script";
 import type { FormState } from "../actions";
@@ -40,6 +41,7 @@ export async function createStudent(_: FormState, form: FormData): Promise<FormS
 export async function toggleStudent(id: number, field: "parent_consent" | "disabled") {
   await requireUser("teacher");
   await run(`update users set ${field} = 1 - ${field} where id = ? and role = 'student'`, id);
+  if (await one("select 1 from users where id = ? and parent_consent = 0", id)) await dropRecordingsOf(id);
   revalidatePath("/teacher");
 }
 

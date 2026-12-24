@@ -1,16 +1,24 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** <audio> that also works for MediaRecorder files, which report an infinite duration until played once. */
-export function Replay({ src, className = "w-full" }: { src: string; className?: string }) {
+export function Replay({ src, className = "w-full", play = false }: { src: string; className?: string; play?: boolean }) {
   const ref = useRef<HTMLAudioElement>(null);
   const fixDuration = () => {
     const a = ref.current;
-    if (!a || a.duration !== Infinity) return;
+    if (!a) return;
+    const begin = () => void (play && a.play().catch(() => {})); // refused by the browser: the student can still press play
+    if (a.duration !== Infinity) return begin();
     a.currentTime = 1e101; // forces the browser to find the real end
-    a.addEventListener("timeupdate", () => (a.currentTime = 0), { once: true });
+    a.addEventListener("timeupdate", () => { a.currentTime = 0; begin(); }, { once: true });
   };
   return <audio ref={ref} src={src} controls preload="metadata" className={className} onLoadedMetadata={fixDuration} />;
+}
+
+/** The stored sound of a talk, loaded only when someone wants to hear it. */
+export function SavedTalk({ id }: { id: number }) {
+  const [open, setOpen] = useState(false);
+  return open ? <Replay src={`/api/recordings/${id}`} play /> : <button type="button" className="btn-ghost" onClick={() => setOpen(true)}>Listen</button>;
 }
 
 /** Live microphone level (FR-E1) so the student can see that the mic is picking up their voice. */

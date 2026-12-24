@@ -75,6 +75,7 @@ export function updateLesson(id: number, data: LessonData, priv: LessonPrivate) 
 export const deleteLesson = (id: number) =>
   batch(
     ["delete from chunk_progress where lesson_id = ?", id],
+    ["delete from recordings where attempt_id in (select id from attempts where lesson_id = ?)", id],
     ["delete from attempts where lesson_id = ?", id],
     ["delete from activities where lesson_id = ?", id],
     ["delete from assignments where lesson_id = ?", id],

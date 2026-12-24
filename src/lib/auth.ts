@@ -16,6 +16,8 @@ export type User = {
 };
 
 const COOKIE = "eb_session";
+/** Until this moment students agreed to "your voice is never stored". Older consent does not count, so they are asked again. */
+const VOICE_KEPT_SINCE = "2026-12-24T11:16:02.950Z";
 const secret = () => {
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
   // The fallback is in the source code: on a public site anyone could sign in as the teacher with it.
@@ -48,7 +50,8 @@ export async function currentUser(): Promise<User | null> {
   if (!mac || mac.length !== expected.length || !timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return null;
   if (Number(exp) < Date.now()) return null;
   const u = await one<User>(
-    "select id, role, login, display_name, must_change_pw, parent_consent, voice_consent_at, disabled from users where id = ?",
+    "select id, role, login, display_name, must_change_pw, parent_consent, case when voice_consent_at >= ? then voice_consent_at end voice_consent_at, disabled from users where id = ?",
+    VOICE_KEPT_SINCE,
     Number(id),
   );
   return u && !u.disabled ? u : null;

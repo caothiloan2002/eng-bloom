@@ -4,7 +4,7 @@ import { areCount, scoreText, type Segment, type SpeakType } from "@/lib/speech"
 import { when } from "@/lib/steps";
 import { Icon } from "@/components/Icon";
 import { Marquee } from "@/components/Marquee";
-import { MicLevel, Replay } from "@/components/Replay";
+import { MicLevel, Replay, SavedTalk } from "@/components/Replay";
 import { SpeakButton } from "@/components/SpeakButton";
 import { useSpeech } from "@/lib/useSpeech";
 import { coachAttempt, saveRecording, setVoiceConsent, type Coach, type SpeakResult } from "../../actions";
@@ -28,20 +28,20 @@ function ConsentGate({ canRecord, voiceConsent, children }: { canRecord: boolean
     return (
       <div className="space-y-3">
         <h3>May we record your voice?</h3>
-        <p>Your voice stays in this browser. We keep only the text of your talk, for you and your teacher. You can change your mind in Settings.</p>
+        <p>Only you and your teacher can listen to it. We delete the sound after 30 days and keep the text. You can change your mind in Settings.</p>
         <button className="btn" onClick={() => setVoiceConsent(true)}>I agree</button>
       </div>
     );
   return <>{children}</>;
 }
 
-export type PastRecording = { id: number; activity_type: string; score: number | null; created_at: string; coach: Coach | null };
+export type PastRecording = { id: number; activity_type: string; score: number | null; created_at: string; coach: Coach | null; sound: number };
 export type RecordProps = { lessonId: number; canRecord: boolean; voiceConsent: boolean; history: PastRecording[] };
 type Phase = "idle" | "recording" | "review" | "saving" | "done";
 
 /**
  * One speaking task in one mic session (FR-E1, E3-E5, E9).
- * opinion/are: record → listen back in the browser → save the text → numbers and sentence corrections.
+ * opinion/are: record → listen back in the browser → save the text and the sound → numbers and sentence corrections.
  * homework/disappearing: speech-to-text only, no audio; the result is saved as soon as the student stops.
  * The mic runs until the student stops, or until `limitSec` when there is one.
  */
@@ -78,6 +78,7 @@ export function SpeakTask({
   const live = useRef(false);
   const recorder = useRef<MediaRecorder | null>(null);
   const parts = useRef<Blob[]>([]);
+  const sound = useRef<Blob | null>(null);
   const timer = useRef<ReturnType<typeof setInterval>>(undefined);
   const snap = useRef<Segment[]>([]);
   const segsRef = useRef(sp.segments);
@@ -127,7 +128,7 @@ export function SpeakTask({
       }
       const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t));
       parts.current = [];
-      const rec = new MediaRecorder(st, mimeType ? { mimeType } : undefined);
+      const rec = new MediaRecorder(st, { mimeType, audioBitsPerSecond: 32_000 });
       rec.ondataavailable = (e) => e.data.size && parts.current.push(e.data);
       rec.start(1000);
       recorder.current = rec;
@@ -163,7 +164,8 @@ export function SpeakTask({
     const text = snap.current.map((s) => s.text).join(" ");
     setTake(text);
     onTake?.(text);
-    if (rec) setClip(URL.createObjectURL(new Blob(parts.current, { type: rec.mimeType || "audio/webm" })));
+    sound.current = rec && new Blob(parts.current, { type: rec.mimeType || "audio/webm" });
+    if (sound.current) setClip(URL.createObjectURL(sound.current));
     if (!text) {
       setErr("I did not hear you. Move closer to the microphone and try again.");
       return setPhase("idle");
@@ -181,6 +183,8 @@ export function SpeakTask({
     f.set("type", type);
     f.set("segments", JSON.stringify(snap.current));
     if (level) f.set("level", String(level));
+    // About 17 minutes. The server refuses bigger requests, and then the text would be lost too.
+    if (sound.current && sound.current.size <= 4 * 1024 * 1024) f.set("audio", sound.current);
     try {
       setResult(await saveRecording(lessonId, f));
       setPhase("done");
@@ -249,6 +253,7 @@ export function SpeakTask({
                   <span className="text-muted">{when(h.created_at)}</span>
                   <b>{scoreText(type, h.score)}</b>
                 </div>
+                {!!h.sound && <SavedTalk id={h.id} />}
                 {coached && <Corrections attemptId={h.id} saved={h.coach} />}
               </div>
             ))}

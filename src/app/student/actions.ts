@@ -5,6 +5,7 @@ import { one, run } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { llm, takeAiQuota } from "@/lib/ai";
 import { activitiesFor, getLesson, lessonData } from "@/lib/lessons";
+import { dropRecordingsOf, keepRecording } from "@/lib/recordings";
 import { review, type ChunkState } from "@/lib/srs";
 import { areCount, areSignals, dialogueProgress, readTokens, SPEAK_TYPES, speakingMetrics, type AreCheck, type DialogueLine, type SpeakingMetrics } from "@/lib/speech";
 
@@ -57,6 +58,7 @@ export async function saveAttempt(lessonId: number, type: string, score: number 
 export async function setVoiceConsent(give: boolean) {
   const u = await requireUser("student");
   await run("update users set voice_consent_at = ? where id = ?", give ? new Date().toISOString() : null, u.id);
+  if (!give) await dropRecordingsOf(u.id);
   revalidatePath("/student", "layout");
 }
 
@@ -70,7 +72,7 @@ export type SpeakResult = {
   note?: string;
 };
 
-/** Saves one speaking attempt with its numbers, all computed by code (FR-E1, E3, E9). The audio never leaves the browser. AI feedback is a separate step: coachAttempt. */
+/** Saves one speaking attempt with its numbers, all computed by code (FR-E1, E3, E9). For opinion/are also the sound, which never goes to an AI. AI feedback is a separate step: coachAttempt. */
 export async function saveRecording(lessonId: number, form: FormData): Promise<SpeakResult> {
   const u = await assignedLesson(lessonId);
   const d = lessonData((await getLesson(lessonId))!);
@@ -109,8 +111,19 @@ export async function saveRecording(lessonId: number, form: FormData): Promise<S
       JSON.stringify({ metrics, are, read, level: form.get("level"), transcript: lines ? undefined : transcript }),
     )).lastInsertRowid,
   );
+  // The talk is saved already: a problem with the sound must not lose it.
+  const kept = !!lines || (await keepSound(attemptId, form.get("audio")).catch((e) => console.error("keepSound", e)));
   revalidatePath(`/student/lessons/${lessonId}`);
-  return { attemptId, metrics, are, read, note: metrics.wordCount < 5 ? "I could not hear you clearly. Please try again a little closer to the microphone." : undefined };
+  const note = metrics.wordCount < 5 ? "I could not hear you clearly. Please try again a little closer to the microphone." : kept ? undefined : "Your talk is saved, but without the sound.";
+  return { attemptId, metrics, are, read, note };
+}
+
+async function keepSound(attemptId: number, audio: FormDataEntryValue | null) {
+  // The type is sent back to browsers later, so only these two are accepted.
+  const type = audio instanceof File && audio.type.match(/^audio\/(webm|mp4)/)?.[0];
+  if (!type || !audio.size || audio.size > 4 * 1024 * 1024) return false;
+  await keepRecording(attemptId, type, new Uint8Array(await audio.arrayBuffer()));
+  return true;
 }
 
 const Coach = z.object({

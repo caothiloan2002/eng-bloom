@@ -54,6 +54,31 @@ it("creates, duplicates and deletes lessons without touching the other copy", as
   assert.equal((await all("select 1 from lesson_audio")).length, 0);
 });
 
+it("lets only the teacher and the student who spoke hear a talk, for 30 days", async () => {
+  const { all, run } = await import("./db");
+  const { dropOldRecordings, dropRecordingsOf, findRecording, keepRecording } = await import("./recordings");
+  const { deleteLesson } = await import("./library");
+  await run("insert into lessons (id, title, data, private) values (40, 'T', '{}', '{}')");
+  for (const [id, student] of [[1, 9], [2, 9], [3, 8]]) {
+    await run("insert into attempts (id, student_id, lesson_id, activity_type) values (?, ?, 40, 'opinion')", id, student);
+    await keepRecording(id, "audio/webm", new Uint8Array([id]));
+  }
+  const heard = async (id: number, u: { id: number; role: "teacher" | "student" }) => !!(await findRecording(id, u));
+  assert.equal(await heard(1, { id: 9, role: "student" }), true);
+  assert.equal(await heard(1, { id: 8, role: "student" }), false);
+  assert.equal(await heard(1, { id: 100, role: "teacher" }), true);
+
+  await run("update recordings set created_at = datetime('now', '-31 days') where attempt_id = 1");
+  assert.equal(await heard(1, { id: 100, role: "teacher" }), false, "too old, even before it is deleted");
+  await dropOldRecordings();
+  const left = async () => (await all<{ id: number }>("select attempt_id id from recordings order by 1")).map((r) => r.id);
+  assert.deepEqual(await left(), [2, 3]);
+  await dropRecordingsOf(9);
+  assert.deepEqual(await left(), [3]);
+  await deleteLesson(40);
+  assert.deepEqual(await left(), []);
+});
+
 it("stops giving AI turns at the daily limit, even for parallel requests", async () => {
   process.env.AI_DAILY_LIMIT = "3";
   const { takeAiQuota } = await import("./ai");
