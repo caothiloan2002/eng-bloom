@@ -14,7 +14,7 @@ Use the file map below instead of scanning the repo. Next.js 16 differs from tra
 ## Stack (localhost now, Vercel ready)
 - Next.js 16 App Router + TypeScript + Tailwind 4, Server Actions for all mutations. `cacheComponents` is OFF.
 - Database: `@libsql/client`, all calls async. Local = SQLite file `data/engbloom.db` (gitignored); Vercel = Turso, chosen when `TURSO_DATABASE_URL` is set. No files on disk: lesson mp3s are blobs in the `audio` table (max 4 MB, Vercel's request limit), lesson plans are only read for their text, student voice is never stored.
-- AI: `openai` pkg against OpenAI-compatible endpoints. `GEMINI_API_KEY_1`, `_2`, `_3` (Google AI Studio) take turns; `GROQ_API_KEY` is the backup when all fail (3 models, each with its own daily quota).
+- AI: `openai` pkg against OpenAI-compatible endpoints. `GEMINI_API_KEY_1`, `_2`, `_3` (Google AI Studio) and the 3 `GROQ_API_KEY` models (each with its own daily quota) take turns, alternating; a failed call goes to the next one.
 - Teacher chat: Vercel AI SDK 7 (`ai`, `@ai-sdk/react`, `@ai-sdk/google`) with the same Gemini keys, one per message (`nextGeminiKey()`), no Groq backup; student data never goes into this chat (talk transcripts do go to Google/Groq through `llm()`).
 - Speech-to-text: browser Web Speech API (Chrome/Edge). TTS: `speechSynthesis`. No server STT yet.
 - Auth: own signed cookie (`eb_session`, HMAC with `SESSION_SECRET`), scrypt passwords.
@@ -39,7 +39,7 @@ Use the production build (not `npm run dev`). `next.config.ts` allows ngrok orig
 ```
 src/lib/db.ts            schema (all tables) + async one/all/run/batch helpers (always `await`) + vnDay(); seeds first teacher
 src/lib/auth.ts          session cookie, currentUser(), requireUser(role)
-src/lib/ai.ts            llm(system, user, zodSchema) JSON + 1 retry, key rotation + Groq backup; takeAiQuota() daily limit (FR-E7)
+src/lib/ai.ts            llm(system, user, zodSchema) JSON + 1 retry, Google + Groq rotation; takeAiQuota() daily limit (FR-E7)
 src/lib/lesson-schema.ts LessonData (student-visible) / LessonPrivate (teacher-only) Zod schemas
 src/lib/lessons.ts       parseLessonText (AI-1), generateActivities (FR-D1; all by code, LLM only drafts a missing listening quiz), labels
 src/lib/quiz.ts          pure: shuffleQuestions, buildChunkQuiz (pattern from C:\Users\admin\nihongo-bloom: quizzes built by code from stored data)

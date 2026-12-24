@@ -3,15 +3,17 @@ import OpenAI from "openai";
 import { z } from "zod";
 import { one, vnDay } from "./db";
 
-// maxRetries 0: the next key is the retry. Overloaded models can hang, so do not wait the default 10 minutes.
+// maxRetries 0: the next provider is the retry. Overloaded models can hang, so do not wait the default 10 minutes.
 const provider = (baseURL: string, apiKey: string, model: string) => ({ model, client: new OpenAI({ baseURL, apiKey, maxRetries: 0, timeout: 60_000 }) });
 const geminiKeys = [1, 2, 3].flatMap((n) => process.env[`GEMINI_API_KEY_${n}`] || []);
-const main = geminiKeys.map((key) => provider(process.env.AI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta/openai/", key, process.env.AI_MODEL || ""));
+const google = geminiKeys.map((key) => provider(process.env.AI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta/openai/", key, process.env.AI_MODEL || ""));
 // Groq counts its free daily quota per model, so each model adds more calls.
 const groqKey = process.env.GROQ_API_KEY;
-const backup = groqKey
+const groq = groqKey
   ? (process.env.GROQ_MODEL || "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b").split(/,\s*/).map((model) => provider(process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1", groqKey, model))
   : [];
+// Google and Groq alternate, so when one company is overloaded the other answers next.
+const providers = Array.from({ length: Math.max(google.length, groq.length) }, (_, i) => [google[i], groq[i]]).flat().filter(Boolean);
 let turn = 0;
 
 /** The next Google key for the teacher chat, undefined when none is set. */
@@ -19,11 +21,11 @@ export const nextGeminiKey = (): string | undefined => geminiKeys[turn++ % gemin
 
 export class AiError extends Error {}
 
-/** The main keys take turns. When one fails (quota, outage) the next one answers, then Groq. */
+/** All Google keys and Groq models take turns. When one fails (quota, outage) the next one answers. */
 async function ask(messages: OpenAI.ChatCompletionMessageParam[]) {
-  const first = turn++ % main.length;
+  const first = turn++ % providers.length;
   const errors: string[] = [];
-  for (const { client, model } of [...main.slice(first), ...main.slice(0, first), ...backup]) {
+  for (const { client, model } of [...providers.slice(first), ...providers.slice(0, first)]) {
     try {
       return await client.chat.completions.create({ model, temperature: 0.2, response_format: { type: "json_object" }, messages });
     } catch (e) {
