@@ -239,7 +239,8 @@ function Preview({ lesson: { data: d, private: priv } }: { lesson: Lesson }) {
         </div>
       )}
       {d.opinion.prompt && <div><h3>Opinion Talk</h3><p>{d.opinion.prompt}</p></div>}
-      {d.roleplay.context && <div><h3>Role-play</h3><p>{d.roleplay.context}</p></div>}
+      {d.are.keywords.length > 0 && <div><h3>Words and patterns for the opinion</h3><p>{[...d.are.patterns.map((x) => x.pattern), ...d.are.keywords.map((k) => k.word)].join("; ")}</p></div>}
+      {d.roleplay.context && <div><h3>Role-play</h3><p>{d.roleplay.context}</p>{d.roleplay.tasks.length > 0 && <ol className="list-decimal pl-6">{d.roleplay.tasks.map((t, i) => <li key={i}>{t}</li>)}</ol>}</div>}
       {d.homework.length > 0 && <div><h3>Homework</h3>{d.homework.map((h, i) => <p key={i}><b>{h.title}:</b> {h.instructions}</p>)}</div>}
       {secret.length > 0 && <details><summary>Teacher only</summary><ul className="list-disc pl-6">{secret.map((x, i) => <li key={i}>{x}</li>)}</ul></details>}
     </div>

@@ -18,3 +18,9 @@ export function review(s: ChunkState, correct: boolean, now = Date.now()): Chunk
 }
 
 export const isDue = (s: ChunkState | undefined, now = Date.now()) => !s || s.due_at <= now;
+
+/** The words for the opinion as cards. They share chunk_progress with the chunks, so their ids carry a mark. */
+const WORD = "w:";
+export const isWordId = (id: string) => id.startsWith(WORD);
+export const wordCards = (keywords: { word: string; meaning: string; example: string }[]) =>
+  keywords.filter((k) => k.word.trim()).map((k) => ({ id: WORD + k.word.trim().toLowerCase(), phrase: k.word, meaning: k.meaning, example: k.example }));

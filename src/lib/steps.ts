@@ -4,6 +4,8 @@ export const PART_LABEL = {
   flashcards: "Say the chunks",
   chunkquiz: "Chunk quiz",
   disappearing: "Disappearing dialogue",
+  wordcards: "Learn the words",
+  wordquiz: "Word quiz",
   are: "Build your opinion",
   opinion: "Opinion talk",
   roleplay: "Role-play",
@@ -15,7 +17,7 @@ const STEPS: { id: string; label: string; parts: Part[] }[] = [
   { id: "listen", label: "Listen", parts: ["quiz"] },
   { id: "chunks", label: "Chunks", parts: ["flashcards", "chunkquiz"] },
   { id: "dialogue", label: "Dialogue", parts: ["disappearing"] },
-  { id: "speak", label: "Speak", parts: ["are", "opinion", "roleplay"] },
+  { id: "speak", label: "Speak", parts: ["wordcards", "wordquiz", "are", "opinion", "roleplay"] },
   { id: "homework", label: "Homework", parts: ["homework"] },
 ];
 export type Step = { id: string; label: string; parts: Part[]; done: boolean };

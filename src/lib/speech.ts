@@ -13,10 +13,10 @@ export type Segment = { text: string; start: number; end: number };
 
 const FILLERS = new Set(["um", "uh", "er", "ah", "hmm", "erm", "uhm"]);
 
-/** "How did... go?" → ["how did", "go"]: every part must appear, in order. */
+/** "How did... go?" → ["how did", "go"]: every part must appear, in order. "[two]" and "+ V-ing" are gaps too. */
 function phraseParts(phrase: string) {
   return phrase
-    .split(/\.\.\.|…/)
+    .split(/\.\.\.|…|\[[^\]]*\]|\+\s*\S+/)
     .map((p) => norm(p).join(" "))
     .filter(Boolean);
 }

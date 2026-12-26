@@ -18,8 +18,8 @@ const LABEL: Record<string, string> = {
   listeningQuiz: "Multiple-choice questions", question: "Question", options: "Options", answer: "Correct answer", explain: "Explanation",
   dialogue: "Turns", speaker: "Speaker", text: "Line", pronunciationNotes: "Pronunciation notes",
   chunks: "Chunks", phrase: "Phrase", meaning: "Meaning", example: "Example",
-  answers: "Answers", reasons: "Reasons", examples: "Examples", keywords: "Keywords", word: "Word",
-  context: "Situation", studentRole: "Student's role", aiRole: "Partner's role", minChunks: "Chunks to use, at least",
+  answers: "Answers", reasons: "Reasons", examples: "Examples", keywords: "Keywords", word: "Word", patterns: "Sentence patterns", pattern: "Pattern, with ... for the part to fill in",
+  context: "Situation", studentRole: "Student's role", aiRole: "Partner's role", tasks: "What to do, step by step", starter: "The student's first sentence", minChunks: "Chunks to use, at least",
   prompt: "Question", targetKeywords: "Keywords to use", upgrades: "Sentences", before: "Before", after: "After", note: "Note",
   homework: "Homework", instructions: "Instructions", slides: "Slides", body: "Text",
   listeningAnswers: "Listening answers", teacherScript: "Teacher script", pedagogyNotes: "Teaching notes", roleplayTwist: "Role-play twist", counterQuestions: "Counter-questions",
@@ -31,7 +31,8 @@ const NEW_ITEM: Record<string, () => Json> = {
   listeningQuiz: () => ({ question: "", options: ["", "", "", ""], answer: 0, explain: "" }),
   dialogue: () => ({ speaker: "", text: "", startSec: null, endSec: null }),
   chunks: () => ({ id: `c-${Date.now().toString(36)}`, phrase: "", meaning: "", example: "" }),
-  "are.keywords": () => ({ word: "", meaning: "" }),
+  "are.keywords": () => ({ word: "", meaning: "", example: "" }),
+  "are.patterns": () => ({ pattern: "", meaning: "", example: "" }),
   upgrades: () => ({ before: "", after: "", note: "" }),
   homework: () => ({ title: "", instructions: "" }),
   slides: () => ({ title: "", body: "" }),
@@ -177,6 +178,9 @@ export function LessonEditor({ id, published, students, sourceText, data: initDa
                   ))}
                   <button type="button" className="btn-ghost" onClick={() => setList([...list, newTrack()])}>Add another audio</button>
                 </>
+              )}
+              {name === "A.R.E" && (data.are.keywords.length < 10 || data.are.patterns.length < 2) && (
+                <p>Students learn the keywords with cards and a quiz before they speak. Aim for at least 10 keywords and 2 sentence patterns. This lesson has {data.are.keywords.length} and {data.are.patterns.length}.</p>
               )}
               {keys.map((k) => (
                 <div key={k}>

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { lessonSteps, when } from "./steps";
 
 const content = { dialogue: [1], homework: [1], upgrades: [] };
-const all = ["quiz", "flashcards", "chunkquiz", "disappearing", "are", "opinion", "roleplay"];
+const all = ["quiz", "flashcards", "chunkquiz", "disappearing", "wordcards", "wordquiz", "are", "opinion", "roleplay"];
 const lit = (r: ReturnType<typeof lessonSteps>) => r.steps.filter((s) => s.done).map((s) => s.id);
 
 it("lights a step only when all its scored parts are tried, and finds what is next", () => {

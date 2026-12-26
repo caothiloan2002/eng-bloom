@@ -28,6 +28,9 @@ describe("containsPhrase", () => {
     expect(containsPhrase("How'd your test go yesterday", "How did... go?")).toBe(false);
     expect(containsPhrase("how did the exam go", "How did... go?")).toBe(true);
     expect(containsPhrase("go how did", "How did... go?")).toBe(false);
+    expect(containsPhrase("we'd like three tickets for the 7:30 show please", "We'd like [two] tickets for the [time] show, please.")).toBe(true);
+    expect(containsPhrase("would you mind moving over", "Would you mind + V-ing...?")).toBe(true);
+    expect(containsPhrase("would you move over", "Would you mind + V-ing...?")).toBe(false);
   });
 });
 
@@ -115,6 +118,10 @@ describe("quiz", () => {
       assert.ok(q.options.length >= 3);
     }
     expect(buildChunkQuiz(chunks.slice(0, 2)).length).toBe(0);
+    // Every item must also turn up as a wrong option, or a long list could be guessed.
+    const many = Array.from({ length: 10 }, (_, i) => ({ phrase: `p${i}`, meaning: `m${i}`, example: "" }));
+    const wrong = new Set(buildChunkQuiz(many, "word").flatMap((q) => q.options.slice(1).map((o) => o.slice(1))));
+    expect(wrong.size).toBe(10);
   });
   it("shuffling keeps the correct answer", () => {
     for (const q of shuffleQuestions(buildChunkQuiz(chunks), () => 0.3)) {

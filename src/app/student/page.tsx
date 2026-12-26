@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { all, vnDay } from "@/lib/db";
 import { activitiesFor, lessonData, REVIEW_ORDER, type LessonRow } from "@/lib/lessons";
+import { isWordId } from "@/lib/srs";
 import { lessonSteps, PART_LABEL, type Part } from "@/lib/steps";
 import { LessonWindow } from "@/components/LessonWindow";
 
@@ -15,12 +16,13 @@ export default async function StudentHome() {
     const [activities, done, dueChunks] = await Promise.all([
       activitiesFor(l.id, true),
       all<{ t: string; last: string }>("select activity_type t, max(created_at) last from attempts where student_id = ? and lesson_id = ? group by activity_type", u.id, l.id),
-      all("select 1 from chunk_progress where student_id = ? and lesson_id = ? and due_at <= unixepoch('subsec') * 1000", u.id, l.id),
+      all<{ chunk_id: string }>("select chunk_id from chunk_progress where student_id = ? and lesson_id = ? and due_at <= unixepoch('subsec') * 1000", u.id, l.id),
     ]);
     const enabled = activities.map((a) => a.type);
-    const due = dueChunks.length;
+    const dueWords = dueChunks.filter((c) => isWordId(c.chunk_id)).length;
+    const due = dueChunks.length - dueWords;
     const tried = done.map((d) => d.t);
-    return { id: l.id, title: l.title, enabled, done, tried, due, ...lessonSteps(lessonData(l), enabled, tried) };
+    return { id: l.id, title: l.title, enabled, done, tried, due, dueWords, ...lessonSteps(lessonData(l), enabled, tried) };
   }));
 
   // The newest lesson with something left; when everything is done, the newest one to review.
@@ -32,10 +34,10 @@ export default async function StudentHome() {
       </div>
     );
 
-  // FR-C3: review in a fixed order, flashcards when chunks are due, others when not done today.
+  // FR-C3: review in a fixed order, cards when chunks or words are due, others when not done today.
   const today = vnDay();
   const doneToday = new Set(now.done.filter((d) => vnDay(new Date(d.last.replace(" ", "T") + "Z")) === today).map((d) => d.t));
-  const review = REVIEW_ORDER.find((t) => now.enabled.includes(t) && (t === "flashcards" ? now.due > 0 : !doneToday.has(t))) as Part | undefined;
+  const review = REVIEW_ORDER.find((t) => now.enabled.includes(t) && (t === "flashcards" ? now.due > 0 : t === "wordcards" ? now.dueWords > 0 : !doneToday.has(t))) as Part | undefined;
   const part = now.next ?? review;
   const due = lessons.find((l) => l.due > 0 && l.enabled.includes("flashcards"));
   const others = lessons.filter((l) => l !== now);

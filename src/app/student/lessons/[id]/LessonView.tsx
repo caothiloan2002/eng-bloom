@@ -2,10 +2,11 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { LessonData } from "@/lib/lesson-schema";
 import { scriptText, tracks } from "@/lib/script";
+import { wordCards } from "@/lib/srs";
 import { lessonSteps, PART_LABEL, type Part } from "@/lib/steps";
 import { LessonWindow } from "@/components/LessonWindow";
 import { SpeakButton } from "@/components/SpeakButton";
-import { AreBuilder, Disappearing, Flashcards, ListenDialogue, OpinionTalk, quiet, Quiz, ReadDialogue } from "./activities";
+import { AreBuilder, Disappearing, Flashcards, ListenDialogue, OpinionTalk, quiet, Phrases, Quiz, ReadDialogue } from "./activities";
 import { PartActive } from "./PartActive";
 import type { PastRecording } from "./SpeakTask";
 
@@ -33,6 +34,26 @@ const onHash = (f: () => void) => {
   window.addEventListener("hashchange", changed);
   return () => window.removeEventListener("hashchange", changed);
 };
+
+/** Flashcards, with the whole list folded under them. */
+function Cards({ type, cards, title, lessonId, progress }: Pick<Props, "lessonId" | "progress"> & { type: "flashcards" | "wordcards"; cards: LessonData["chunks"]; title: string }) {
+  return (
+    <>
+      <Flashcards lessonId={lessonId} type={type} chunks={cards} progress={progress} />
+      <details>
+        <summary>{title}</summary>
+        <dl className="ruled">
+          {cards.map((c) => (
+            <div key={c.id} className="grid gap-x-6 py-3 sm:grid-cols-2">
+              <dt><SpeakButton text={c.phrase} className="text-left font-bold" label={`Listen to ${c.phrase}`}>{c.phrase}</SpeakButton></dt>
+              <dd>{c.meaning}{c.example && <span className="block text-muted italic">{c.example}</span>}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
+    </>
+  );
+}
 
 /** One part of the lesson at a time. The address (#opinion) says which, so links and the browser's Back button work. */
 export function LessonView(p: Props) {
@@ -89,35 +110,26 @@ export function LessonView(p: Props) {
         </div>
       </div>
     ),
-    flashcards: a.flashcards && (
-      <>
-        <Flashcards lessonId={p.lessonId} chunks={d.chunks} progress={p.progress} />
-        <details>
-          <summary>See all chunks</summary>
-          <dl className="ruled">
-            {d.chunks.map((c) => (
-              <div key={c.id} className="grid gap-x-6 py-3 sm:grid-cols-2">
-                <dt><SpeakButton text={c.phrase} className="text-left font-bold" label={`Listen to ${c.phrase}`}>{c.phrase}</SpeakButton></dt>
-                <dd>{c.meaning}{c.example && <span className="block text-muted italic">{c.example}</span>}</dd>
-              </div>
-            ))}
-          </dl>
-        </details>
-      </>
-    ),
+    flashcards: a.flashcards && <Cards type="flashcards" cards={d.chunks} title="See all chunks" {...p} />,
     chunkquiz: a.chunkquiz && <Quiz lessonId={p.lessonId} type="chunkquiz" questions={a.chunkquiz.questions} />,
+    wordcards: a.wordcards && <Cards type="wordcards" cards={wordCards(d.are.keywords)} title="See all words" {...p} />,
+    wordquiz: a.wordquiz && <Quiz lessonId={p.lessonId} type="wordquiz" questions={a.wordquiz.questions} />,
     disappearing: a.disappearing && <Disappearing {...rec} levels={a.disappearing.levels} />,
-    are: a.are && <AreBuilder {...rec} are={a.are} prompt={d.opinion.prompt} />,
+    are: a.are && <AreBuilder {...rec} are={d.are} prompt={d.opinion.prompt} />,
     opinion: a.opinion && <OpinionTalk {...rec} opinion={a.opinion} chunks={d.chunks} meanings={d.are.keywords} />,
     roleplay: (
       <>
         {a.roleplay && (
-          <dl className="ruled [&>div]:py-3 [&_dt]:font-bold">
-            <div><dt>Situation</dt><dd>{a.roleplay.context}</dd></div>
-            <div><dt>You are</dt><dd>{a.roleplay.studentRole}</dd></div>
-            <div><dt>You are talking to</dt><dd>{a.roleplay.aiRole}</dd></div>
-            <div><dt>Your goal</dt><dd>Use at least {a.roleplay.minChunks} chunks from this lesson. Practise it with your teacher.</dd></div>
-          </dl>
+          <>
+            <dl className="ruled [&>div]:py-3 [&_dt]:font-bold">
+              <div><dt>Situation</dt><dd>{d.roleplay.context}</dd></div>
+              <div><dt>You</dt><dd>{d.roleplay.studentRole}</dd></div>
+              <div><dt>Your partner (your teacher or a friend)</dt><dd>{d.roleplay.aiRole}</dd></div>
+              {d.roleplay.tasks.length > 0 && <div><dt>What to do</dt><dd><ol className="list-decimal space-y-1 pl-6">{d.roleplay.tasks.map((t, i) => <li key={i}>{t}</li>)}</ol></dd></div>}
+              {d.roleplay.starter && <div><dt>You speak first</dt><dd><SpeakButton text={d.roleplay.starter} className="text-left">“{d.roleplay.starter}”</SpeakButton></dd></div>}
+            </dl>
+            <Phrases title={`Use at least ${d.roleplay.minChunks} of these chunks`} items={d.chunks} heard="" />
+          </>
         )}
         {d.upgrades.length > 0 && (
           <div>
@@ -165,9 +177,9 @@ export function LessonView(p: Props) {
           </PartActive.Provider>
         ))}
         <nav aria-label="Move through the lesson" className="mt-5 flex items-center justify-between gap-3">
-          {at > 0 ? <a href={link(parts[at - 1])} className="link">Back</a> : <span />}
+          {at > 0 ? <a href={link(parts[at - 1])} className="link">Previous part</a> : <span />}
           {at + 1 < parts.length && (
-            <a href={link(parts[at + 1])} className={p.tried.includes(now) ? "btn" : "btn-ghost"}>Next: {nextStep === step ? PART_LABEL[parts[at + 1]] : nextStep?.label}</a>
+            <a href={link(parts[at + 1])} className={p.tried.includes(now) ? "btn" : "btn-ghost"}>Next part: {nextStep === step ? PART_LABEL[parts[at + 1]] : nextStep?.label}</a>
           )}
         </nav>
       </div>

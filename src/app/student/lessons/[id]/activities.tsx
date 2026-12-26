@@ -12,7 +12,7 @@ import { useStopWhenLeft } from "./PartActive";
 import { Bar, SpeakTask, type RecordProps } from "./SpeakTask";
 
 /* ---------- Flashcards + spaced repetition (FR-D4, D5) ---------- */
-export function Flashcards({ lessonId, chunks, progress }: { lessonId: number; chunks: LessonData["chunks"]; progress: Record<string, { due: number }> }) {
+export function Flashcards({ lessonId, type, chunks, progress }: { lessonId: number; type: "flashcards" | "wordcards"; chunks: LessonData["chunks"]; progress: Record<string, { due: number }> }) {
   // Due or new cards first; when none is due, practise them all. Fixed for one round: saving refreshes `progress`.
   const dueDeck = () => {
     const due = chunks.filter((c) => !progress[c.id] || progress[c.id].due);
@@ -39,11 +39,11 @@ export function Flashcards({ lessonId, chunks, progress }: { lessonId: number; c
     setRight(r);
     setFlipped(false);
     setTries(0);
-    if (i + 1 >= deck.length) await saveAttempt(lessonId, "flashcards", r / deck.length, { right: r, total: deck.length });
+    if (i + 1 >= deck.length) await saveAttempt(lessonId, type, r / deck.length, { right: r, total: deck.length });
     setI(i + 1);
   }
 
-  if (!deck.length) return <p>There are no chunks in this lesson.</p>;
+  if (!deck.length) return <p>There are no cards in this lesson.</p>;
   if (!card)
     return (
       <div className="space-y-4">
@@ -93,17 +93,22 @@ export function Flashcards({ lessonId, chunks, progress }: { lessonId: number; c
   );
 }
 
-/* ---------- Multiple-choice quiz: listening quiz and chunk quiz (options shuffled on the client after mount) ---------- */
-export function Quiz({ lessonId, type, questions, transcript }: { lessonId: number; type: "quiz" | "chunkquiz"; questions: Question[]; transcript?: LessonData["dialogue"] }) {
+/* ---------- Multiple-choice quiz: listening, chunks, words (options shuffled on the client after mount) ---------- */
+export function Quiz({ lessonId, type, questions, transcript }: { lessonId: number; type: "quiz" | "chunkquiz" | "wordquiz"; questions: Question[]; transcript?: LessonData["dialogue"] }) {
   const [s, setS] = useState<{ qs: Question[]; i: number; picks: number[]; saved: boolean } | null>(null);
   const start = () => setS({ qs: shuffleQuestions(questions), i: 0, picks: [], saved: false });
   // Shuffling during render would differ between server and client, so it happens after mount.
   // Only once: saving any activity refreshes the props, which must not restart a quiz in progress.
   // eslint-disable-next-line react-hooks/set-state-in-effect, react-hooks/exhaustive-deps
   useEffect(start, []);
+  const top = useRef<HTMLDivElement>(null);
+  const at = s?.i;
+  useEffect(() => {
+    if (at) top.current?.scrollIntoView({ block: "nearest" });
+  }, [at]);
   if (!s) return null;
   const score = s.qs.filter((x, k) => s.picks[k] === x.correct).length;
-  const back = <button className="link" onClick={() => setS({ ...s, i: s.i - 1 })}>Previous question</button>;
+  const back = <button className="btn-ghost" disabled={s.i === 0} onClick={() => setS({ ...s, i: s.i - 1 })}>Back</button>;
 
   const q = s.qs[s.i];
   if (!q) {
@@ -117,7 +122,7 @@ export function Quiz({ lessonId, type, questions, transcript }: { lessonId: numb
             {transcript.map((t, k) => <p key={k}><b>{t.speaker}:</b> {t.text}</p>)}
           </details>
         )}
-        <div className="flex flex-wrap items-center gap-5"><button className="btn-ghost" onClick={start}>Try again</button>{back}</div>
+        <div className="flex flex-wrap items-center gap-3">{back}<button className="btn-ghost" onClick={start}>Try again</button></div>
       </div>
     );
   }
@@ -130,7 +135,7 @@ export function Quiz({ lessonId, type, questions, transcript }: { lessonId: numb
     setS({ ...s, i: s.i + 1, saved: s.saved || last });
   };
   return (
-    <div className="space-y-4">
+    <div ref={top} className="scroll-mt-4 space-y-4">
       <Bar value={s.i} max={s.qs.length} label={`Question ${s.i + 1} of ${s.qs.length}`} />
       <p className="question text-xl font-bold">{q.question}</p>
       <div className="space-y-2">
@@ -151,10 +156,11 @@ export function Quiz({ lessonId, type, questions, transcript }: { lessonId: numb
           );
         })}
       </div>
-      {answered && <p aria-live="polite"><b>{picked === q.correct ? "Correct." : "Not quite."}</b> {q.explain}</p>}
-      <div className="flex flex-wrap items-center gap-5">
-        {answered && <button className="btn" onClick={next}>{s.i + 1 < s.qs.length ? "Next question" : "See my score"}</button>}
-        {s.i > 0 && back}
+      <p aria-live="polite">{answered ? <><b>{picked === q.correct ? "Correct." : "Not quite."}</b> {q.explain}</> : <span className="text-muted">Choose an answer to go on.</span>}</p>
+      {/* Always on screen: on a phone it used to sit below the edge, and students thought the quiz had ended. */}
+      <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t border-rule/60 bg-paper py-3">
+        {back}
+        <button className="btn" disabled={!answered} onClick={next}>{s.i + 1 < s.qs.length ? "Next" : "See my score"}</button>
       </div>
     </div>
   );
@@ -307,20 +313,25 @@ export function AreBuilder({ are, prompt, ...rec }: RecordProps & { are: LessonD
       </div>
       <div className="border-rule/60 max-lg:border-t max-lg:pt-6 lg:border-l lg:pl-10">
         <SpeakTask {...rec} type="are" startLabel="Say my answer">
-          {(heard) => <Phrases title="Try to use" items={are.keywords.map((k) => ({ phrase: k.word, meaning: k.meaning }))} heard={heard} />}
+          {(heard) => (
+            <>
+              <Phrases title="Try these sentence patterns" items={are.patterns.map((x) => ({ ...x, phrase: x.pattern }))} heard={heard} />
+              <Phrases title="Try to use these words" words items={are.keywords.map((k) => ({ phrase: k.word, meaning: k.meaning }))} heard={heard} />
+            </>
+          )}
         </SpeakTask>
       </div>
     </div>
   );
 }
 
-/** Phrases to use while speaking: tap to hear, ticked when the mic hears them. */
-function Phrases({ title, items, heard }: { title: string; items: { phrase: string; meaning?: string; example?: string }[]; heard: string }) {
+/** Phrases to use while speaking: tap to hear, ticked when the mic hears them. `words`: short ones, two columns on a phone too. */
+export function Phrases({ title, items, heard, words }: { title: string; items: { phrase: string; meaning?: string; example?: string }[]; heard: string; words?: boolean }) {
   if (!items.length) return null;
   return (
     <div>
-      <h3>{title}</h3>
-      <ul className="grid gap-x-8 sm:grid-cols-2">
+      <h3>{title}{heard && <span className="font-normal text-muted"> {items.filter((x) => containsPhrase(heard, x.phrase)).length} of {items.length} used</span>}</h3>
+      <ul className={`grid gap-x-4 sm:grid-cols-2 sm:gap-x-8 ${words ? "grid-cols-2" : ""}`}>
         {items.map((x) => {
           const hit = containsPhrase(heard, x.phrase);
           return (
@@ -345,7 +356,7 @@ export function OpinionTalk({ opinion, chunks, meanings, ...rec }: RecordProps &
       {(heard) => (
         <>
           <p className="text-xl font-bold">{opinion.prompt}</p>
-          <Phrases title={`Use at least ${opinion.target} of these`} items={opinion.keywords.map((k) => ({ phrase: k, meaning: meanings.find((x) => x.word === k)?.meaning }))} heard={heard} />
+          <Phrases title={`Use at least ${opinion.target} of these`} words items={opinion.keywords.map((k) => ({ phrase: k, meaning: meanings.find((x) => x.word === k)?.meaning }))} heard={heard} />
           <Phrases title="Chunks from this lesson" items={chunks} heard={heard} />
         </>
       )}

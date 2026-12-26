@@ -26,6 +26,7 @@ npm run dev      # http://localhost:3000; first teacher is created from TEACHER_
 npm test         # unit tests (src/**/*.test.ts); library.test.ts uses a throwaway database
 npm run lint && npx tsc --noEmit && npm run build
 ```
+**When `.env.local` has `TURSO_DATABASE_URL`, every local server and script works on the real data.** For tests set `TURSO_DATABASE_URL=file:<temporary db>` and empty AI keys.
 Setup: `cp .env.example .env.local`, fill `SESSION_SECRET`, put a Google AI Studio key in
 `GEMINI_API_KEY_1` (optional: `_2`, `_3`, `GROQ_API_KEY`).
 
@@ -43,9 +44,9 @@ src/lib/ai.ts            llm(system, user, zodSchema) JSON + 1 retry, Google + G
 src/lib/lesson-schema.ts LessonData (student-visible) / LessonPrivate (teacher-only) Zod schemas
 src/lib/lessons.ts       parseLessonText (AI-1), generateActivities (FR-D1; all by code, LLM only drafts a missing listening quiz), labels
 src/lib/quiz.ts          pure: shuffleQuestions, buildChunkQuiz (pattern from C:\Users\admin\nihongo-bloom: quizzes built by code from stored data)
-scripts/                 import-lesson1.mts (no-AI import of the Lesson 1 docx), gen-activities.mts; run with: node --conditions=react-server --env-file=.env.local --import tsx scripts/<file> <arg>
+scripts/                 import-lesson1.mts (no-AI import of the Lesson 1 docx), gen-activities.mts, copy-lesson.mts (one lesson from the local file to Turso, without students); run with: node --conditions=react-server --env-file=.env.local --import tsx scripts/<file> <arg>
 src/lib/speech.ts        pure: speakingMetrics, maskLine, spokenIndices, dialogueProgress (words said + current line), areSignals (A.R.E without AI), scoreText, containsPhrase
-src/lib/srs.ts           pure: chunk spaced repetition (FR-D5)
+src/lib/srs.ts           pure: spaced repetition for chunks and for the opinion words (FR-D5); wordCards(are.keywords) = cards with ids "w:..." in the same chunk_progress table
 src/lib/useSpeech.ts     client hook over Web Speech API with segment timings; speak()
 src/app/actions.ts       login (5-fail lockout), changePassword, logout
 src/app/teacher/         three lists: lessons, students, recent talks (page.tsx), actions.ts (publishLesson saves the posted lesson first), lessons/[id] review: LessonEditor = foldable groups + one save bar
@@ -73,6 +74,7 @@ src/components/          LessonWindow (stained-glass step nav), Marquee (result 
 - Every AI call made for a student goes through `takeAiQuota()`; non-AI activities must keep working when quota is out.
 - Student voice: only opinion/are are stored (`src/lib/recordings.ts`), 30 days, for the teacher and that student (`/api/recordings/[id]`); taking back consent deletes them. The app never sends the sound to an AI (the browser's own speech recognition may use Google/Microsoft servers). Changing any of this means new consent texts and a new `VOICE_KEPT_SINCE` in `auth.ts`. The talk is saved first (`saveRecording`, no AI); `coachAttempt` then adds sentence corrections and can be called again later if AI was off.
 - Student feedback: simple A2 English, kind, max 3 tips, starts with a positive point. All UI text, errors and teacher chat replies are English for every role; only lesson content (chunk meanings) may be Vietnamese.
+- Speak step = learn the words (cards, quiz) → build your opinion → talk → role-play. Every lesson needs ≥ 10 `are.keywords` and ≥ 2 `are.patterns` (`SPEAKING_RULES` in lesson-prompt.ts tells the AIs; the editor warns the teacher).
 - Chunk progress is keyed by `chunks[].id`, so editing a lesson keeps progress (FR-B8).
 
 ## Status

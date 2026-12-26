@@ -34,12 +34,15 @@ export const LessonData = z.object({
       answers: z.array(z.string()).default([]),
       reasons: z.array(z.string()).default([]),
       examples: z.array(z.string()).default([]),
-      keywords: z.array(z.object({ word: z.string(), meaning: z.string() })).default([]),
+      /** Learned with flashcards and a quiz before the student speaks. */
+      keywords: z.array(z.object({ word: z.string(), meaning: z.string(), example: z.string().default("") })).default([]),
+      /** Sentence patterns; "..." is the part the student fills in. */
+      patterns: z.array(z.object({ pattern: z.string(), meaning: z.string().default(""), example: z.string().default("") })).default([]),
     })
-    .default({ answers: [], reasons: [], examples: [], keywords: [] }),
+    .default({ answers: [], reasons: [], examples: [], keywords: [], patterns: [] }),
   roleplay: z
-    .object({ context: z.string(), studentRole: z.string(), aiRole: z.string(), minChunks: z.number().default(2) })
-    .default({ context: "", studentRole: "", aiRole: "", minChunks: 2 }),
+    .object({ context: z.string(), studentRole: z.string(), aiRole: z.string(), tasks: z.array(z.string()).default([]), starter: z.string().default(""), minChunks: z.number().default(2) })
+    .default({ context: "", studentRole: "", aiRole: "", tasks: [], starter: "", minChunks: 2 }),
   opinion: z
     .object({ prompt: z.string(), keywords: z.array(z.string()).default([]), targetKeywords: z.number().default(3) })
     .default({ prompt: "", keywords: [], targetKeywords: 3 }),

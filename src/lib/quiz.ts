@@ -20,15 +20,15 @@ export function shuffleQuestions(qs: readonly Question[], rand: () => number = M
   });
 }
 
-/** Chunk quiz: meaning → pick the phrase, phrase → pick the meaning. Distractors come from the other chunks. Needs ≥ 3 chunks. */
-export function buildChunkQuiz(chunks: readonly { phrase: string; meaning: string; example: string }[]): Question[] {
+/** Chunk or word quiz: meaning → pick the phrase, phrase → pick the meaning. Wrong options are the items that follow in the list. Needs ≥ 3 items. */
+export function buildChunkQuiz(chunks: readonly { phrase: string; meaning: string; example: string }[], noun = "chunk"): Question[] {
   if (chunks.length < 3) return [];
   return chunks.map((c, i) => {
     const byMeaning = i % 2 === 0;
     const pick = (x: (typeof chunks)[number]) => (byMeaning ? x.phrase : x.meaning);
-    const wrong = chunks.filter((x) => x !== c).map(pick).filter((x) => x !== pick(c)).slice(0, 3);
+    const wrong = [...chunks.slice(i + 1), ...chunks.slice(0, i)].map(pick).filter((x) => x !== pick(c)).slice(0, 3);
     return {
-      question: byMeaning ? `Which chunk means: "${c.meaning}"?` : `What does "${c.phrase}" mean?`,
+      question: byMeaning ? `Which ${noun} means: "${c.meaning}"?` : `What does "${c.phrase}" mean?`,
       options: [pick(c), ...wrong],
       correct: 0,
       explain: c.example ? `${c.phrase} → ${c.meaning}. Example: ${c.example}` : `${c.phrase} → ${c.meaning}`,

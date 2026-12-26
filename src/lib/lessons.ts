@@ -6,6 +6,8 @@ import { LessonData, LessonPrivate, ParsedLesson } from "./lesson-schema";
 import { maskLine } from "./speech";
 import { scriptText, tracks } from "./script";
 import { buildChunkQuiz } from "./quiz";
+import { wordCards } from "./srs";
+import { SPEAKING_RULES } from "./lesson-prompt";
 
 export type LessonRow = {
   id: number;
@@ -33,7 +35,9 @@ Rules:
 - dialogue: one item per turn, in order, startSec/endSec null. audioId: "main". If the plan has more than one audio script, "dialogue" is the first and "moreAudio" has one item for each of the others.
 - slides: the slides shown to students (Slide 1..N), title + body text.
 - opinion.keywords: the A.R.E keywords the student should use. targetKeywords from the lesson goal (default 3).
-- If a section is missing or you are unsure about a field, leave it empty and add its path (e.g. "chunks[2].example") to data.uncertain.`;
+- Two parts may be new, because students cannot do them without: if you write any of it yourself, add "are.keywords", "are.patterns" or "roleplay" to data.uncertain.
+${SPEAKING_RULES}
+- If another section is missing or you are unsure about a field, leave it empty and add its path (e.g. "chunks[2].example") to data.uncertain.`;
 
 export async function parseLessonText(text: string) {
   return llm(PARSE_PROMPT, text.slice(0, 60_000), ParsedLesson);
@@ -75,6 +79,10 @@ export async function generateActivities(lessonId: number): Promise<string | nul
     .map((q) => ({ question: q.question, options: q.options, correct: q.answer, explain: q.explain }));
   const chunkQuiz = buildChunkQuiz(d.chunks);
   if (chunkQuiz.length) acts.chunkquiz = { questions: chunkQuiz };
+  const words = wordCards(d.are.keywords);
+  if (words.length) acts.wordcards = { words };
+  const wordQuiz = buildChunkQuiz(words, "word");
+  if (wordQuiz.length) acts.wordquiz = { questions: wordQuiz };
   if (written.length) acts.quiz = { questions: written };
   else if (d.listeningQuestions.length) {
     try {
@@ -113,13 +121,15 @@ export const ACTIVITY_LABEL: Record<string, string> = {
   flashcards: "Chunk flashcards",
   chunkquiz: "Chunk quiz",
   disappearing: "Disappearing Dialogue",
+  wordcards: "Word flashcards",
+  wordquiz: "Word quiz",
   are: "Build an A.R.E answer",
   opinion: "1-minute Opinion Talk",
   roleplay: "Role-play card",
   homework: "Homework: read the dialogue",
 };
 /** Order used by "Review today" (FR-C3). */
-export const REVIEW_ORDER = ["quiz", "flashcards", "chunkquiz", "disappearing", "are", "opinion"];
+export const REVIEW_ORDER = ["quiz", "flashcards", "chunkquiz", "disappearing", "wordcards", "wordquiz", "are", "opinion"];
 
 export async function activitiesFor(lessonId: number, onlyEnabled: boolean) {
   return (await all<{ id: number; type: string; payload: string; enabled: number }>(
