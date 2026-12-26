@@ -74,14 +74,15 @@ export function Flashcards({ lessonId, type, chunks, progress }: { lessonId: num
         )}
         {/* Hidden while the mic is on, or the app's own voice would pass the check. */}
         {!sp.listening && !said && <SpeakButton text={card.example || card.phrase}>Listen</SpeakButton>}
-        {/* Speech recognition can mishear a good answer: never lock a student on one card. */}
-        {!said && !sp.listening && tries >= 3 && <button className="link" onClick={() => answer(false)}>Skip this one</button>}
-        {(said || (!canHear && flipped)) && (
+        {said || (!canHear && flipped) ? (
           <>
             {said && <p className="pop w-full text-center font-bold text-good">Well said. Did you know the meaning?</p>}
             <button className="btn" onClick={() => answer(true)}>Got it</button>
             <button className="btn-ghost" onClick={() => answer(false)}>Not yet</button>
           </>
+        ) : (
+          // Speech recognition can mishear a good answer or hang: never lock a student on one card.
+          <button className="link" onClick={() => answer(false)}>Skip this one</button>
         )}
       </div>
       <div aria-live="polite" className="text-center">
@@ -131,7 +132,8 @@ export function Quiz({ lessonId, type, questions, transcript }: { lessonId: numb
   const answered = picked !== undefined;
   const next = async () => {
     const last = s.i + 1 >= s.qs.length;
-    if (last && !s.saved) await saveAttempt(lessonId, type, score / s.qs.length, { score, total: s.qs.length });
+    // Questions can be skipped; a quiz with no answer at all is not an attempt.
+    if (last && !s.saved && s.picks.length) await saveAttempt(lessonId, type, score / s.qs.length, { score, total: s.qs.length });
     setS({ ...s, i: s.i + 1, saved: s.saved || last });
   };
   return (
@@ -146,7 +148,11 @@ export function Quiz({ lessonId, type, questions, transcript }: { lessonId: numb
             <button
               key={o}
               disabled={answered}
-              onClick={() => setS({ ...s, picks: [...s.picks, k] })}
+              onClick={() => {
+                const picks = [...s.picks];
+                picks[s.i] = k;
+                setS({ ...s, picks, saved: false }); // a skipped question answered later changes the score
+              }}
               className={`option flex min-h-12 w-full items-center gap-3 rounded-xs border px-4 py-2.5 text-left ${isRight ? "pop border-good bg-good text-paper" : isWrong ? "shake border-pillar text-pillar-deep" : `border-rule bg-white ${answered ? "text-muted" : "cursor-pointer hover:border-soot"}`}`}
             >
               <span className="flex-1">{o}</span>
@@ -156,11 +162,11 @@ export function Quiz({ lessonId, type, questions, transcript }: { lessonId: numb
           );
         })}
       </div>
-      <p aria-live="polite">{answered ? <><b>{picked === q.correct ? "Correct." : "Not quite."}</b> {q.explain}</> : <span className="text-muted">Choose an answer to go on.</span>}</p>
+      <p aria-live="polite">{answered ? <><b>{picked === q.correct ? "Correct." : "Not quite."}</b> {q.explain}</> : <span className="text-muted">Choose an answer, or go on without one.</span>}</p>
       {/* Always on screen: on a phone it used to sit below the edge, and students thought the quiz had ended. */}
       <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t border-rule/60 bg-paper py-3">
         {back}
-        <button className="btn" disabled={!answered} onClick={next}>{s.i + 1 < s.qs.length ? "Next" : "See my score"}</button>
+        <button className="btn" onClick={next}>{s.i + 1 < s.qs.length ? "Next" : "See my score"}</button>
       </div>
     </div>
   );
